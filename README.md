@@ -59,7 +59,9 @@ directory to look everybody up afresh.
   `~/.config/git-kitty-graph/settings`.
 
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
-page up/down or ctrl-u/ctrl-d, home/end, the mouse wheel).
+page up/down or ctrl-u/ctrl-d, home/end, the mouse wheel; a click selects
+a commit, or an entry or tab in the filter). As the mouse is reported to the
+program, hold shift to select text; links open with ctrl-shift-click in kitty.
 
 ## Filtering branches
 

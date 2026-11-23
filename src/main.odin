@@ -69,6 +69,9 @@ main_keys := [?]Binding {
 	{PGDN + " \x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
+	{WHEEL_UP, "", "", move, -3, nil},
+	{WHEEL_DOWN, "", "", move, 3, nil},
+	{CLICK, "", "", click, 0, nil},
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
@@ -91,6 +94,9 @@ popup_keys := [?]Binding {
 	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
+	{WHEEL_UP, "", "", move, -3, nil},
+	{WHEEL_DOWN, "", "", move, 3, nil},
+	{CLICK, "", "", click, 0, nil},
 	{LEFT + BACKTAB + "h", "", "", switch_tab, -1, nil},
 	{RIGHT + TAB + "l", "Tab", "Next tab", switch_tab, 1, nil},
 	{" " + ENTER, "Space", "Show/hide", toggle_entry, 0, nil},
@@ -109,8 +115,28 @@ move :: proc(app: ^App, by: int) {
 page :: proc(app: ^App, by: int) {move(app, by * max(app.rows - 3, 1))}
 quit :: proc(app: ^App, _: int) {app.quit = true}
 reload :: proc(app: ^App, _: int) {load(app)}
+// A click selects what is under it: a commit, or in the popup an entry or a tab.
+click :: proc(app: ^App, _: int) {
+	if !app.popup {
+		if row := app.top + mouse.y - 1; mouse.y < app.rows && row < len(app.graph.order) do app.cursor = row
+		return
+	}
+	p, ok := popup_place(app)
+	if !ok || mouse.x < p.left || mouse.x >= p.left + p.width do return
+	if entry := app.entry_top + mouse.y - p.top - 2; mouse.y >= p.top + 2 && mouse.y < p.top + 2 + p.height {
+		tab := app.tabs[app.tab]
+		if entry < tab.first + tab.count do app.entry_cursor = entry
+	} else if mouse.y == p.top {
+		x := p.left + 1
+		for t, i in app.tabs[p.first_tab:] {
+			if mouse.x >= x && mouse.x < x + len(t.label) + 2 do switch_tab(app, p.first_tab + i - app.tab)
+			x += len(t.label) + 2
+		}
+	}
+}
+
 switch_tab :: proc(app: ^App, by: int) {
-	if len(app.tabs) == 0 do return
+	if len(app.tabs) == 0 || by == 0 do return
 	app.tab = (app.tab + by + len(app.tabs)) % len(app.tabs)
 	app.entry_cursor, app.entry_top = app.tabs[app.tab].first, app.tabs[app.tab].first
 }

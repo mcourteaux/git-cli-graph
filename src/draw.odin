@@ -172,18 +172,37 @@ draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
 	strings.write_string(sb, CLEAR_EOL)
 }
 
+// Where the popup is on the screen: its top left cell (the row of tabs), its width, the number
+// of entry rows (which start two rows below the tabs), and the first tab that is shown.
+Popup_Place :: struct {
+	left, top, width, height, first_tab: int,
+}
+
+popup_place :: proc(app: ^App) -> (p: Popup_Place, ok: bool) {
+	if len(app.tabs) == 0 do return
+	tallest := 0
+	for t in app.tabs do tallest = max(tallest, t.count) // one size for all tabs: no jumping around
+	p.width, p.height = min(app.cols - 4, 64), min(app.rows - 5, tallest)
+	p.left, p.top = (app.cols - p.width) / 2 + 1, (app.rows - p.height - 3) / 2 + 1
+	// The tabs start at the first one that still leaves the current one in view.
+	p.first_tab = app.tab
+	needed := len(app.tabs[app.tab].label) + 3
+	for p.first_tab > 0 && needed + len(app.tabs[p.first_tab - 1].label) + 2 <= p.width {
+		p.first_tab -= 1
+		needed += len(app.tabs[p.first_tab].label) + 2
+	}
+	return p, p.width >= 12 && p.height >= 1
+}
+
 // One tab of the ref tree, with a mark per entry: shown, hidden, or some of each.
 draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	marks := [?]string{"[x] ", "[ ] ", "[~] "}
-	if len(app.tabs) == 0 do return
+	place, ok := popup_place(app)
+	if !ok do return
 	tab := app.tabs[app.tab]
-	tallest := 0
-	for t in app.tabs do tallest = max(tallest, t.count) // one size for all tabs: no jumping around
-	width, height := min(app.cols - 4, 64), min(app.rows - 5, tallest)
-	if width < 12 || height < 1 do return
+	left, top, width, height, from := place.left, place.top, place.width, place.height, place.first_tab
 	app.entry_top = clamp(app.entry_top, app.entry_cursor - height + 1, app.entry_cursor)
 	app.entry_top = clamp(app.entry_top, tab.first, max(tab.first + tab.count - height, tab.first))
-	left, top := (app.cols - width) / 2 + 1, (app.rows - height - 3) / 2 + 1
 
 	line :: proc(sb: ^strings.Builder, y, x: int) {
 		fmt.sbprintf(sb, "\e[%d;%dH" + RESET, y, x)
@@ -191,14 +210,8 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 		fg(sb, POPUP_FG)
 	}
 
-	// The tabs, starting at the first one that still leaves the current one in view.
 	line(sb, top, left)
 	room := width
-	from, needed := app.tab, len(tab.label) + 3
-	for from > 0 && needed + len(app.tabs[from - 1].label) + 2 <= width {
-		from -= 1
-		needed += len(app.tabs[from].label) + 2
-	}
 	put(sb, &room, " ")
 	for t, i in app.tabs[from:] {
 		if t.kind == .Remote do fg(sb, REMOTE_COLOR)
