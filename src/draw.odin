@@ -10,6 +10,7 @@ RESET     :: "\e[0m"
 PLAIN     :: "\e[22;23;39m" // normal weight, upright, default colour: the row's background stays
 BOLD      :: "\e[1m"
 DIM       :: "\e[2m"
+ITALIC    :: "\e[3m"
 CLEAR_EOL :: "\e[K"
 
 POPUP_BG   :: Color{38, 40, 52}
@@ -137,9 +138,48 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		case .Tag:    draw_label(sb, &room, row_bg, "", ref.name, TAG_COLOR, "⚑ ")
 		}
 	}
+	message := c.subject
+	if type, topic, breaking, rest, ok := conventional(c.subject); ok {
+		message = rest
+		strings.write_string(sb, BOLD)
+		for t in commit_types do if t.name == type do fg(sb, t.color)
+		put(sb, &room, type)
+		strings.write_string(sb, PLAIN + ITALIC + DIM)
+		if topic != "" {
+			put(sb, &room, "(")
+			put(sb, &room, topic)
+			put(sb, &room, ")")
+		}
+		if breaking {
+			strings.write_string(sb, PLAIN + BOLD)
+			fg(sb, BREAKING_COLOR)
+			put(sb, &room, "!")
+		}
+		strings.write_string(sb, PLAIN + DIM)
+		put(sb, &room, ": ")
+		strings.write_string(sb, PLAIN)
+	}
 	if selected do strings.write_string(sb, BOLD)
-	put(sb, &room, c.subject)
+	put(sb, &room, message)
 	strings.write_string(sb, CLEAR_EOL)
+}
+
+// Splits a subject written as "type(topic): message", "type: message" or, for a breaking
+// change, with a "!" before the colon. The type is one short word.
+conventional :: proc(subject: string) -> (type, topic: string, breaking: bool, message: string, ok: bool) {
+	colon := strings.index(subject, ": ")
+	if colon <= 0 do return
+	type, message = subject[:colon], subject[colon + 2:]
+	breaking = strings.has_suffix(type, "!")
+	type = strings.trim_suffix(type, "!")
+	if strings.has_suffix(type, ")") {
+		open := strings.index_byte(type, '(')
+		if open <= 0 do return
+		type, topic = type[:open], type[open + 1:len(type) - 1]
+	}
+	if type == "" || len(type) > 16 do return
+	for r in type do if !unicode.is_letter(r) && !unicode.is_digit(r) && r != '-' && r != '_' do return
+	return type, topic, breaking, message, true
 }
 
 // A ref as a pill in the colour of its branch. The remote it lives on, if any, is written

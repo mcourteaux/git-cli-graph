@@ -35,6 +35,26 @@ palette := [?]Color {
 	{160, 208, 72},
 }
 
+// "type(topic): message" subjects get their type in a colour; a type not listed here is just bold.
+Commit_Type :: struct {
+	name:  string,
+	color: Color,
+}
+commit_types := [?]Commit_Type {
+	{"feat", {110, 205, 120}},
+	{"fix", {245, 110, 110}},
+	{"perf", {255, 160, 80}},
+	{"refactor", {185, 145, 255}},
+	{"docs", {110, 165, 255}},
+	{"test", {70, 200, 185}},
+	{"style", {235, 130, 210}},
+	{"build", {150, 155, 168}},
+	{"ci", {150, 155, 168}},
+	{"chore", {150, 155, 168}},
+	{"revert", {150, 155, 168}},
+}
+BREAKING_COLOR :: Color{255, 70, 70} // the "!" of a breaking change
+
 REMOTE_COLOR :: Color{90, 120, 200} // remotes in the filter
 // The "origin/" part of a label: bold text that lets the colour of its pill shine through.
 REMOTE_TEXT    :: Color{0, 0, 0}

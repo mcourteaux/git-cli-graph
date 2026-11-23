@@ -59,6 +59,9 @@ directory to look everybody up afresh.
   own. This and the hash, author and date settings are remembered in
   `~/.config/git-kitty-graph/settings`.
 
+- Subjects written as `type(topic): message` (the topic is optional, a `!`
+  marks a breaking change) get their type in bold, coloured for the usual
+  types (`feat`, `fix`, `docs`, ...), and their topic in italics.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their
