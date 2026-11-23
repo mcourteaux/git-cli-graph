@@ -378,28 +378,57 @@ row_shape :: proc(g: ^Graph, row: int, allocator := context.temp_allocator) -> (
 	return
 }
 
-// One row in box drawing characters: two cells per column, the lane and the gap to the next one.
+// One row in characters: two cells per column, the lane and the gap to the next one. A line
+// of commits has to be a line and not a column of dots. With the branch drawing glyphs of Nerd
+// Fonts there are commits with lines running into them, and bends that flow into the line they
+// join; but only a terminal that draws those itself (kitty) makes them meet from cell to cell.
+// In plain box drawing characters, which meet everywhere, the dot hangs beside its line.
 Cell :: struct {
 	char:  rune,
 	color: Color,
 }
 
-unicode_cells :: proc(s: Row_Shape, allocator := context.temp_allocator) -> []Cell {
-	arms := make([]u8, 2 * len(s.lanes), allocator)
+unicode_cells :: proc(s: Row_Shape, branch_glyphs := false, allocator := context.temp_allocator) -> []Cell {
+	arms := make([]u8, 2 * len(s.lanes), allocator) // up = 1, down = 2, left = 4, right = 8
+	bends := make([]u8, 2 * len(s.lanes), allocator) // a run ends here going up = 1, down = 2
 	cells := make([]Cell, 2 * len(s.lanes), allocator)
 	for lane, col in s.lanes {
 		if lane.down do arms[2 * col], cells[2 * col].color = arms[2 * col] | 2, lane.down_color
 		if lane.up do arms[2 * col], cells[2 * col].color = arms[2 * col] | 1, lane.up_color
 	}
+	node_arms := arms[2 * s.node]
 	for t in s.turns {
 		for x in 2 * min(t.col, s.node) + 1 ..< 2 * max(t.col, s.node) {
 			arms[x], cells[x].color = arms[x] | 12, t.color
 		}
 		towards_node: u8 = 4 if t.col > s.node else 8
 		arms[2 * t.col] |= towards_node | (2 if t.down else 1)
+		bends[2 * t.col] |= 2 if t.down else 1
 		cells[2 * t.col].color = t.color
+		node_arms |= 12 ~ towards_node // the run leaves the commit on the other side
 	}
 	for &c, x in cells do c.char = box[arms[x]]
-	cells[2 * s.node] = {NODE_MERGE if s.merge else NODE, s.color}
+	if !branch_glyphs {
+		// No glyph of a commit with lines into it: the line goes on through the commit's cell,
+		// with a stub to the dot, which sits in the gap beside it.
+		cells[2 * s.node] = {box[node_arms | 8], s.color}
+		cells[2 * s.node + 1] = {NODE_MERGE if s.merge else NODE, s.color}
+		return cells
+	}
+
+	for &c, x in cells {
+		lane := s.lanes[x / 2]
+		through, passing := lane.up && lane.down, arms[x] & 12 == 12
+		side := 0 if x > 2 * s.node else 1 // the run comes in from the left, or from the right
+		switch {
+		case x == 2 * s.node:           c.char = branch_commits[node_arms] + rune(s.merge)
+		case bends[x] == 0 && passing:  c.char = BRANCH_ACROSS // over a line it crosses: there is no glyph of a crossing
+		case bends[x] == 0:             c.char = BRANCH_DOWN if arms[x] != 0 else ' '
+		case passing && through:        c.char = branch_joins[side][bends[x] - 1] // the run that goes on across is cut short
+		case passing:                   c.char = branch_bends_across[side][bends[x] - 1]
+		case through:                   c.char = branch_joins[side][bends[x] - 1]
+		case:                           c.char = branch_bends[side][bends[x] - 1]
+		}
+	}
 	return cells
 }

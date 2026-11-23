@@ -70,6 +70,22 @@ PILL_RIGHT :: "\ue0b4"
 NODE       :: '●'
 NODE_MERGE :: '○'
 
+// The branch drawing glyphs of Nerd Fonts, U+F5D0 and on. Lines, and where a run that comes
+// in from the left or from the right ends: bending up, bending down, or both.
+BRANCH_ACROSS :: '\uf5d0'
+BRANCH_DOWN   :: '\uf5d1'
+branch_bends := [2][3]rune{{'\uf5d9', '\uf5d7', '\uf5df'}, {'\uf5d8', '\uf5d6', '\uf5dc'}} // a corner
+branch_joins := [2][3]rune{{'\uf5dd', '\uf5de', '\uf5df'}, {'\uf5da', '\uf5db', '\uf5dc'}} // into a line that goes on
+branch_bends_across := [2][3]rune{{'\uf5e3', '\uf5e0', '\uf5d0'}, {'\uf5e4', '\uf5e1', '\uf5d0'}} // while another run goes on across
+// A commit by the lines that run into it (up = 1, down = 2, left = 4, right = 8); the next
+// glyph is the same for a merge, hollow.
+branch_commits := [16]rune {
+	'\uf5ee', '\uf5f8', '\uf5f6', '\uf5fa', '\uf5f2', '\uf602', '\uf5fe', '\uf606',
+	'\uf5f0', '\uf600', '\uf5fc', '\uf604', '\uf5f4', '\uf60a', '\uf608', '\uf60c',
+}
+
+CELL_GLOW :: 0.2 // how much of its colour a cell of the unicode graph gets as background when it glows
+
 // Box drawing by the arms a cell has: up = 1, down = 2, left = 4, right = 8.
 box := [16]rune{' ', '╵', '╷', '│', '╴', '╯', '╮', '┤', '╶', '╰', '╭', '├', '─', '┴', '┬', '┼'}
 

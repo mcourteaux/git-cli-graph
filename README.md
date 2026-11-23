@@ -43,6 +43,13 @@ is not a terminal (or with `--print`) the whole graph is written out once.
   Konsole, foot, xterm) should work too. Sixel and inline images have to
   send every picture again with every frame, five to ten times the data of
   kitty graphics: fine locally, noticeable over a slow connection.
+- The box drawing graph comes in two styles, `n` switches. By default it
+  uses the branch drawing glyphs of Nerd Fonts (U+F5D0 and on; kitty and
+  WezTerm draw them themselves, elsewhere the font has to have them): the
+  line runs through every commit, and bends flow into the line they join.
+  The plain style needs nothing but box drawing characters: the line runs
+  on beside every commit, whose dot hangs on it. In both, the cells of
+  `main`/`master` and `dev`/`develop` are faintly lit in their colour.
 - On Windows, the console layer between a program and its terminal drops
   kitty graphics and usually sixel too. Inline images get through, so that
   is what is used there in the terminals known to draw them (Rio, WezTerm).

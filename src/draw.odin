@@ -123,7 +123,11 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 			if visible > 0 do image_show(app, sb, key, pixels, w, h, graph_cells, app.graph_z, behind, visible if visible < w else 0)
 		}
 	} else {
-		for cell in unicode_cells(shape) {
+		for cell in unicode_cells(shape, .Plain_Lines not_in app.flags) {
+			// The branches everybody looks for glow here too: their cells are faintly lit.
+			base, known := app.bg.?
+			if known && cell.char != ' ' && is_fixed_color(cell.color) do bg(sb, blend(cell.color, base, CELL_GLOW))
+			else do strings.write_string(sb, "\e[49m")
 			fg(sb, cell.color)
 			strings.write_rune(sb, cell.char)
 			room -= 1

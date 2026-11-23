@@ -29,6 +29,7 @@ Flag :: enum {
 	Author,
 	Main_Lane, // nothing shares the columns of main/master and dev
 	Changes, // the column of files touched and lines added and deleted
+	Plain_Lines, // the unicode graph in box drawing characters only, for fonts without branch glyphs
 }
 // The columns whose width can be set, by dragging their right edge.
 Width :: enum {
@@ -126,6 +127,7 @@ main_keys := [?]Binding {
 	{"d", "d", "Date", cycle_date, 0, date_state},
 	{"x", "x", "Changes", toggle_flag, int(Flag.Changes), flag_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
+	{"n", "n", "Plain lines", toggle_flag, int(Flag.Plain_Lines), flag_state},
 	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
 	{"e", "e", "Edit", edit_filter, 0, nil},
