@@ -145,7 +145,7 @@ draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, 
 	put(sb, room, PILL_LEFT)
 	// Inverse: the colour of the pill is the foreground, the colour of its text the background.
 	strings.write_string(sb, "\e[7m")
-	bg(sb, REMOTE_TEXT)
+	bg(sb, blend(REMOTE_TEXT, color, REMOTE_OPACITY)) // as if see-through: part pill, part text
 	strings.write_string(sb, BOLD)
 	put(sb, room, remote)
 	strings.write_string(sb, "\e[22m")
