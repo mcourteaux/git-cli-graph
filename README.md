@@ -58,7 +58,7 @@ directory to look everybody up afresh.
   `~/.config/git-kitty-graph/settings`.
 
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
-page up/down, home/end, the mouse wheel).
+page up/down or ctrl-u/ctrl-d, home/end, the mouse wheel).
 
 ## Filtering branches
 

@@ -65,8 +65,8 @@ Binding :: struct {
 main_keys := [?]Binding {
 	{UP + "k", "", "", move, -1, nil},
 	{DOWN + "j", "", "", move, 1, nil},
-	{PGUP, "", "", page, -1, nil},
-	{PGDN + " ", "", "", page, 1, nil},
+	{PGUP + "\x15", "", "", page, -1, nil},
+	{PGDN + " \x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
@@ -87,8 +87,8 @@ main_keys := [?]Binding {
 popup_keys := [?]Binding {
 	{UP + "k", "", "", move, -1, nil},
 	{DOWN + "j", "", "", move, 1, nil},
-	{PGUP, "", "", page, -1, nil},
-	{PGDN, "", "", page, 1, nil},
+	{PGUP + "\x15", "", "", page, -1, nil},
+	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
 	{LEFT + BACKTAB + "h", "", "", switch_tab, -1, nil},
