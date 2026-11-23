@@ -103,10 +103,11 @@ people_progress :: proc() -> (busy: bool, found: int) {
 }
 
 // "<id><separator><user>@<noreply>" and "<user>@<noreply>" give the user name away.
-noreply_user :: proc(f: ^Forge, email: string) -> (user: string, ok: bool) {
+noreply_user :: proc(f: ^Forge, email: string) -> (user, id: string, ok: bool) {
 	at := strings.index_byte(email, '@')
 	if f == nil || at <= 0 || email[at + 1:] != f.noreply do return
-	return email[strings.index(email[:at], f.id_separator) + 1:at], true
+	cut := strings.index(email[:at], f.id_separator)
+	return email[cut + 1:at], email[:max(cut, 0)], true
 }
 
 @(private = "file")
@@ -116,7 +117,8 @@ logins_path :: proc() -> string {
 
 @(private = "file")
 needs_search :: proc(email: string) -> bool {
-	_, direct := noreply_user(state.forge, email)
+	_, _, direct := noreply_user(state.forge, email)
+	if _, known := assistant(email); known do return false
 	return !direct && !(email in state.logins) && !state.offline && state.forge != nil && state.forge.lookups[0] != ""
 }
 
@@ -163,7 +165,9 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 	f := state.forge
 	fake := Repo{host = state.host, project = state.project}
 
-	login, known := noreply_user(f, email)
+	login, id, known := noreply_user(f, email)
+	tool, is_tool := assistant(email)
+	if is_tool && f != nil && f.picture != "" do login, known = tool, true // a profile to link to, where it exists
 	search := false
 	if !known {
 		sync.guard(&state.lock)
@@ -211,14 +215,23 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 	}
 	p.login = strings.clone(login, os.heap_allocator())
 
-	// The picture: from the cache, or fetched once. An empty file remembers that there is none.
-	address := strings.to_lower(strings.trim_space(email), context.temp_allocator)
-	digest := hex.encode(hash.hash_string(.SHA256, address, context.temp_allocator), context.temp_allocator)
-	path := strings.concatenate({state.dir, "/pictures/", string(digest)}, context.temp_allocator)
+	// Where the picture is, best source first: the account of an assistant, the forge by the
+	// id or the name of the user, and else Gravatar by the address.
+	sha256 :: proc(text: string) -> string {
+		return string(hex.encode(hash.hash_string(.SHA256, text, context.temp_allocator), context.temp_allocator))
+	}
+	url := fmt.tprintf(GRAVATAR, sha256(strings.to_lower(strings.trim_space(email), context.temp_allocator)))
+	switch {
+	case is_tool:                                    url = fmt.tprintf(ASSISTANT_PICTURE, tool)
+	case f != nil && f.picture_by_id != "" && id != "": url = forge_url(&fake, f.picture_by_id, "{id}", id)
+	case f != nil && f.picture != "" && login != "":    url = forge_url(&fake, f.picture, "{user}", login)
+	}
+
+	// From the cache, or fetched once; an empty file remembers that there is none. Pictures are
+	// kept by where they come from, so people that turn out to be the same share one.
+	path := strings.concatenate({state.dir, "/pictures/", sha256(url)}, context.temp_allocator)
 	data, missing := os.read_entire_file(path, context.temp_allocator)
 	if missing != nil && !state.offline {
-		url := fmt.tprintf(GRAVATAR, digest)
-		if login != "" && f != nil && f.picture != "" do url = forge_url(&fake, f.picture, "{user}", login)
 		exit_code: int
 		data, exit_code = curl("--fail", url)
 		if exit_code == CURL_NOT_FOUND do data = nil

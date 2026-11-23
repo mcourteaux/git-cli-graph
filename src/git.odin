@@ -40,10 +40,30 @@ Forge :: struct {
 	// addresses, the commits of the project know whoever wrote one. And the user's picture.
 	lookups:                 [2]string,
 	picture:                 string,
+	picture_by_id:           string, // for the "<id>" of a no-reply address: also works for bots and apps
 }
 forges := [?]Forge {
-	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}", {"https://api.{host}/search/users?q={email}+in:email", "https://api.{host}/repos/{project}/commits?author={email}&per_page=1"}, "https://{host}/{user}.png?size=64"},
-	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", {}, ""},
+	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}", {"https://api.{host}/search/users?q={email}+in:email", "https://api.{host}/repos/{project}/commits?author={email}&per_page=1"}, "https://{host}/{user}.png?size=64", "https://avatars.githubusercontent.com/u/{id}?s=64"},
+	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", {}, "", ""},
+}
+
+// Coding assistants sign what they write with addresses that belong to no account. This is who
+// they are on GitHub, by the end of their address: where their picture comes from.
+Assistant :: struct {
+	address, login: string,
+}
+assistants := [?]Assistant {
+	{"noreply@anthropic.com", "claude"},
+	{"gemini@aistudio.google.com", "google-gemini"},
+	{"cursoragent@cursor.com", "cursoragent"},
+	{"@aider.chat", "Aider-AI"},
+	{"amp@ampcode.com", "ampcode"},
+}
+ASSISTANT_PICTURE :: "https://github.com/%s.png?size=64"
+
+assistant :: proc(email: string) -> (login: string, ok: bool) {
+	for a in assistants do if strings.has_suffix(email, a.address) do return a.login, true
+	return
 }
 
 Repo :: struct {
@@ -209,7 +229,7 @@ forge_url :: proc(r: ^Repo, template: string, key := "", value := "") -> string 
 author_url :: proc(r: ^Repo, a: Author, login: string) -> string {
 	f, login := r.forge, login
 	if f == nil do return ""
-	if user, ok := noreply_user(f, a.email); ok do login = user
+	if user, _, ok := noreply_user(f, a.email); ok do login = user
 	if login != "" do return forge_url(r, f.profile, "{user}", login)
 	return forge_url(r, forge_url(r, f.author, "{email}", a.email), "{name}", a.name)
 }

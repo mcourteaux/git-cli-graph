@@ -48,6 +48,12 @@ account even when the address is private. Pictures come from GitHub, or
 else from Gravatar, and are drawn round with a pixel of air around them. This happens
 in the background, a few people at a time, through `curl`, and everything found (or not found) is
 kept in `~/.cache/git-kitty-graph`, so each address is asked for once.
+Coding assistants and bots get a face too: the accounts behind no-reply
+addresses with an id (Copilot, dependabot, ...) by that id, and the
+assistants that sign with an address of their own (Claude, Gemini, Cursor,
+Aider, Amp: the `assistants` table in `src/git.odin`) by the GitHub account
+that stands for them. Without a picture they show a robot.
+
 GitHub rations this: 10 searches a minute and 60 commit lookups an hour,
 or 30 a minute and 5000 an hour with a token in `GH_TOKEN` or `GITHUB_TOKEN`
 (for instance `GH_TOKEN=$(gh auth token)`). `--offline` uses the cache only. Delete the cache

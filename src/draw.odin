@@ -53,6 +53,7 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: i
 	person := person_of(a.email)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
+	if _, tool := assistant(a.email); tool || strings.has_suffix(a.name, "[bot]") do icon = ROBOT
 	// A picture would show through a popup, so the ones below a popup are left out.
 	x, c := app.cols - room^ + 1, app.cover
 	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right

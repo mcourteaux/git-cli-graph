@@ -64,6 +64,7 @@ HEAD_COLOR   :: Color{224, 72, 72}
 BAR_COLOR    :: Color{56, 178, 188}
 BAR_OFF      :: Color{110, 114, 122}
 
+ROBOT      :: "\U000f06a9" // Nerd Font: shown for coding assistants and bots that have no picture
 PILL_LEFT  :: "\ue0b6" // Powerline half circles: kitty draws them itself, elsewhere a Nerd Font does
 PILL_RIGHT :: "\ue0b4"
 NODE       :: '●'
