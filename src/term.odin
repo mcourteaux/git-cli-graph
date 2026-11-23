@@ -127,21 +127,33 @@ term_key :: proc(timeout_ms: int) -> rune {
 	return key
 }
 
-// Asks the terminal for its background colour, to tint rows relative to it.
-term_background :: proc() -> (bg: Color, ok: bool) {
-	os.write_string(os.stdout, "\e]11;?\e\\")
-	if !receive(200) do return
+// Asks the terminal two things in one go: its background colour (to tint rows relative to it)
+// and whether it draws images sent with the kitty graphics protocol. A terminal that does
+// neither still answers the third question, what kind of terminal it is, so that there is no
+// waiting for answers that never come.
+ASK_BACKGROUND :: "\e]11;?\e\\"
+ASK_GRAPHICS   :: "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\" // "would you take this one pixel?"
+ASK_KIND       :: "\e[c"
+
+term_ask :: proc() -> (bg: Maybe(Color), graphics: bool) {
+	os.write_string(os.stdout, ASK_BACKGROUND + ASK_GRAPHICS + ASK_KIND)
+	for !strings.contains(string(pending[:]), "\e[?") || pending[len(pending) - 1] != 'c' {
+		if !receive(300) do break
+	}
 	reply := string(pending[:])
 	defer clear(&pending)
+	graphics = strings.contains(reply, "_Gi=31;OK")
+
 	at := strings.index(reply, "rgb:")
 	if at < 0 do return
-	channels := strings.split(strings.trim_right(reply[at + 4:], "\e\\\a"), "/", context.temp_allocator)
-	if len(channels) != 3 do return
-	for ch, i in channels {
+	channels := strings.split(reply[at + 4:], "/", context.temp_allocator)
+	if len(channels) < 3 do return
+	color: Color
+	for ch, i in channels[:3] {
 		value, _ := strconv.parse_uint(ch[:min(2, len(ch))], 16)
-		bg[i] = u8(value)
+		color[i] = u8(value)
 	}
-	return bg, true
+	return color, graphics
 }
 
 // Hands the terminal to another program for a while.

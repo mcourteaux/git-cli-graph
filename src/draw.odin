@@ -56,21 +56,23 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: i
 	// A picture would show through a popup, so the ones below a popup are left out.
 	x, c := app.cols - room^ + 1, app.cover
 	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right
-	if !covered && room^ >= PERSON_WIDTH && draw_picture(app, sb, person) do icon = ""
-	link(sb, room, url, icon, PERSON_WIDTH)
+	picture := app.backend == .Kitty && person.pixels != nil && !covered && room^ >= PERSON_WIDTH
+	link(sb, room, url, "" if picture else icon, PERSON_WIDTH)
+	if picture do draw_picture(app, sb, person)
 }
 
-// Puts the picture of a person at the cursor, PERSON_WIDTH cells wide, if there is one and
-// pictures can be drawn. The cursor stays where it is.
-draw_picture :: proc(app: ^App, sb: ^strings.Builder, person: Person) -> bool {
-	if app.backend != .Kitty || person.pixels == nil do return false
+// Puts the picture of a person on the PERSON_WIDTH cells before the cursor, which were just
+// written (see `draw_commit` for why in that order), if there is one and pictures can be drawn.
+draw_picture :: proc(app: ^App, sb: ^strings.Builder, person: Person) {
+	if app.backend != .Kitty || person.pixels == nil do return
+	fmt.sbprintf(sb, "\e[%dD", PERSON_WIDTH)
+	defer fmt.sbprintf(sb, "\e[%dC", PERSON_WIDTH)
 	// A picture is known to the terminal by where its pixels are: they never move.
 	key := u64(uintptr(raw_data(person.pixels))) ~ 0x9e3779b97f4a7c15
 	w, h := PERSON_WIDTH * app.cell_w, app.cell_h
 	pixels: []u8
 	if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
 	kitty_show(sb, &app.images, key, pixels, w, h, PICTURE_Z)
-	return true
 }
 
 // One commit: its piece of the graph in `graph_cells` cells, then the text on a background in a
@@ -83,7 +85,14 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 
 	room := graph_cells
 	if app.backend == .Kitty {
-		kitty_row(sb, &app.images, shape, app.cell_w, app.cell_h)
+		// The cells first and the image on top of them: to kitty the order does not matter, but
+		// where an image lives in its cells (WezTerm), writing over them afterwards wipes it out.
+		if graph_cells > 0 {
+			put(sb, &room, "", room)
+			fmt.sbprintf(sb, "\e[%dD", graph_cells)
+			kitty_row(sb, &app.images, shape, app.cell_w, app.cell_h)
+			fmt.sbprintf(sb, "\e[%dC", graph_cells)
+		}
 	} else {
 		for cell in unicode_cells(shape) {
 			fg(sb, cell.color)
@@ -327,8 +336,9 @@ draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
 			name := strings.index(text, label) + len(label)
 			put(sb, &room, text[:name])
 			if app.backend == .Kitty && room >= PERSON_WIDTH + 1 {
+				put(sb, &room, "", PERSON_WIDTH)
 				draw_picture(app, sb, person_behind(&app.repo, {strings.trim_space(text[name:open]), text[open + 1:close]}))
-				put(sb, &room, "", PERSON_WIDTH + 1)
+				put(sb, &room, " ")
 			}
 			text, bar = text[name:], -1
 		}
@@ -437,7 +447,7 @@ draw :: proc(app: ^App) {
 		strings.write_string(sb, KITTY_FORGET)
 		clear(&app.images)
 	}
-	if app.backend == .Kitty do strings.write_string(sb, KITTY_UNPLACE)
+	if app.backend == .Kitty do kitty_frame(sb)
 
 	body := app.rows - 1
 	count := len(app.graph.order)

@@ -30,8 +30,10 @@ is not a terminal (or with `--print`) the whole graph is written out once.
   a branch built on top of another's tip continues in the same column in its
   own colour.
 - Two ways to draw the graph, `m` switches: the kitty graphics protocol (one
-  cell per column, real curves; the default in kitty, ghostty and WezTerm)
-  and box drawing characters (two cells per column, works anywhere).
+  cell per column, real curves) and box drawing characters (two cells per
+  column, works anywhere). The program asks the terminal whether it draws
+  kitty graphics and starts with them if so: kitty and WezTerm are tested,
+  other terminals that answer yes (Ghostty, Konsole) should work too.
 - Ref labels as pills in the colour of their branch (the rounded ends are
   Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The
   remote branch `origin/main` is shown as `origin:main`, the remote part bold

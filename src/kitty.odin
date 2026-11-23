@@ -4,7 +4,6 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:hash"
 import "core:math/linalg"
-import "core:os"
 import "core:strings"
 
 // The graph as pixels, through the kitty graphics protocol. Every row is a small image of its
@@ -21,14 +20,14 @@ MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
 
-// Terminals that speak the protocol, by environment variable and a part of its value.
-kitty_terminals := [?][2]string{{"KITTY_WINDOW_ID", ""}, {"TERM", "kitty"}, {"TERM", "ghostty"}, {"TERM_PROGRAM", "ghostty"}, {"TERM_PROGRAM", "WezTerm"}}
+// Counts the images shown in the frame that is being drawn; `kitty_frame` starts a new one.
+@(private = "file")
+placements: int
 
-kitty_supported :: proc() -> bool {
-	for t in kitty_terminals {
-		if value, found := os.lookup_env(t[0], context.temp_allocator); found && strings.contains(value, t[1]) do return true
-	}
-	return false
+// Takes all images off the screen, to draw the next frame.
+kitty_frame :: proc(sb: ^strings.Builder) {
+	strings.write_string(sb, KITTY_UNPLACE)
+	placements = 0
 }
 
 Stroke_Kind :: enum {
@@ -190,7 +189,10 @@ kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels:
 			if len(data) > 0 do strings.write_string(sb, "\e_G")
 		}
 	}
-	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2\e\\", id, z)
+	// Every time an image is shown it gets a number of its own: without one, some terminals
+	// (WezTerm) move the image instead of showing it once more.
+	placements += 1
+	fmt.sbprintf(sb, "\e_Ga=p,i=%d,p=%d,C=1,z=%d,q=2\e\\", id, placements, z)
 }
 
 // The image of a row of the graph.

@@ -403,13 +403,13 @@ main :: proc() {
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)
 	printing, offline := !os.is_tty(os.stdout), false
-	if kitty_supported() do app.backend = .Kitty
+	chosen: Maybe(Backend)
 	settings_load(app)
 
 	for i := 1; i < len(os.args); i += 1 {
 		switch os.args[i] {
-		case "--unicode": app.backend = .Unicode
-		case "--kitty":   app.backend = .Kitty
+		case "--unicode": chosen = Backend.Unicode
+		case "--kitty":   chosen = Backend.Kitty
 		case "--print":   printing = true
 		case "--install", "--uninstall":
 			os.exit(0 if install(os.args[i] == "--uninstall") else 1)
@@ -444,9 +444,11 @@ main :: proc() {
 
 	term_enter()
 	defer term_leave()
-	if base, ok := term_background(); ok do app.bg = base
-	else do app.bg = Color{}
+	base, graphics := term_ask()
+	app.bg = base.? or_else Color{}
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
+	// Pictures where the terminal says it can draw them, unless told otherwise.
+	app.backend = chosen.? or_else (.Kitty if graphics else .Unicode)
 	if app.cell_w == 0 do app.backend = .Unicode
 	load(app)
 
