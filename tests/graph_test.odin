@@ -143,6 +143,20 @@ cases := []Case {
 `,
 	},
 	{
+		"an old branch whose fork point was not loaded stays down among the old commits",
+		{"m3 m2", "m2 m1", "s2 s1", "m1", "s1"},
+		{"m3=main", "s2=stale"},
+		.Cluster,
+		false,
+		`
+● m3
+● m2
+● m1
+● s2
+● s1
+`,
+	},
+	{
 		"criss-cross merges: the edge that cannot drop into a line gets a column of its own",
 		{"a3 a2 b2", "b3 b2 a2", "a2 a1", "b2 b1", "b1 a1", "a1"},
 		{"a3=main", "b3=other"},

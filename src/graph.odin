@@ -112,8 +112,8 @@ claim :: proc(g: ^Graph, tip: int, name: string) {
 
 // Orders commits so that a line is left only when it has to be.
 //
-// It is a depth-first topological sort started from the oldest commits: before a commit is
-// placed, everything that must be above it is placed, the rest of its own line first. That puts
+// It is a depth-first topological sort started from the roots: before a commit is placed,
+// everything that must be above it is placed, the rest of its own line first. That puts
 // a branch directly above the commit it forked from. Whenever a commit is placed its line keeps
 // going downwards for as long as nothing else is pending.
 //
@@ -139,7 +139,13 @@ order_clustered :: proc(g: ^Graph) {
 	stack := make([dynamic]Frame, context.temp_allocator)
 	placed := make([]bool, len(cs), context.temp_allocator)
 	row := 0
-	#reverse for _, root in cs {
+	// History can have several roots: unrelated ones, and every line whose older part was not
+	// loaded. They go in the order of their newest commits, so that what is cut off of an old
+	// branch ends up down among the old commits, not on top.
+	for _, newest in cs {
+		if placed[newest] do continue
+		root := newest
+		for len(cs[root].parents) > 0 do root = cs[root].parents[0]
 		append(&stack, Frame{root, 0})
 		for len(stack) > 0 {
 			f := &stack[len(stack) - 1]
