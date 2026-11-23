@@ -1,0 +1,85 @@
+# git-kitty-graph
+
+The history of a git repository as a graph in the terminal, where commits are
+clustered per branch instead of sorted purely by date, and where a branch is
+always one straight vertical line.
+
+![screenshot](doc/screenshot.png)
+
+## Build and run
+
+    ./build.sh            # needs the Odin compiler; produces ./git-kitty-graph
+    odin test tests       # the layout and filter tests
+
+Run `git-kitty-graph` inside a repository. With the binary on your `PATH`,
+`git kitty-graph` works too. `--help` lists the few options; when the output
+is not a terminal (or with `--print`) the whole graph is written out once.
+
+## What you see
+
+- One row per commit, a dot on the line of its branch. `main`/`master` are
+  always gold and `dev`/`develop` always silver; every other branch gets a
+  colour derived from its name, the same on every machine. The text of a
+  commit sits on a faint shade of its line's colour.
+- A line never changes column. Lines that do not overlap share a column, and
+  a branch built on top of another's tip continues in the same column in its
+  own colour.
+- Two ways to draw the graph, `m` switches: the kitty graphics protocol (one
+  cell per column, real curves; the default in kitty, ghostty and WezTerm)
+  and box drawing characters (two cells per column, works anywhere).
+- Ref labels in the colour of their branch. The remote part of `origin/main`
+  has its own colour, so a remote `mcourteaux` and a branch prefix
+  `mcourteaux/` are never confused.
+- With a GitHub or GitLab remote, the icon behind an author links to their
+  profile (or their commits) and the hash links to the commit. The icons are
+  Nerd Font glyphs, which kitty has built in.
+
+The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
+page up/down, home/end, the mouse wheel).
+
+## Filtering branches
+
+`f` opens the tree of branches, remotes and tags, split at every `/`; space
+shows or hides an entry with everything below it. The result is stored as
+plain text in `.git/kitty-graph-filter`, which `e` opens in `$VISUAL` /
+`$EDITOR`. It reads like a `.gitignore`:
+
+    origin            # hide everything on the remote origin...
+    !origin/main      # ...except this one
+    */wip             # * matches within one component
+    remotes/mcourteaux  # only the remote, not the branches mcourteaux/...
+
+A pattern hides the refs it matches and everything below them, `!` shows
+them again, the last matching line wins. Patterns are tried against both
+`origin/main` and the qualified `remotes/origin/main` (`heads/...`,
+`tags/...`). Commits only reachable from hidden refs disappear.
+
+## How the layout works (`src/graph.odin`)
+
+1. **Lines.** Branch heads claim first-parent history in order of priority
+   (main, dev, local branches, remote ones; older first). What is left over
+   are merged-and-deleted branches, which become lines without a name.
+2. **Rows.** A depth-first topological sort that stays on a line as long as
+   it can and puts a branch directly above the commit it forked from. A line
+   is only interrupted where that lets a merge drop straight into the line it
+   merges, instead of needing a column of its own. `s` switches to plain date
+   order; the rest of the layout is the same.
+3. **Columns.** Every line, and every edge that found no line to travel
+   along, takes the leftmost column that is free for its whole length; the
+   fixed branches choose first.
+
+## Code
+
+| file | |
+|---|---|
+| `src/graph.odin` | lines, row order, columns; box drawing cells |
+| `src/kitty.odin` | rasteriser and kitty graphics protocol |
+| `src/git.odin` | reading refs and commits; forge table |
+| `src/filter.odin` | filter rules and the ref tree |
+| `src/draw.odin` | rows, labels, shortcut bar, popup |
+| `src/term.odin` | raw mode, keys, terminal queries |
+| `src/theme.odin` | colours and glyphs |
+| `src/main.odin` | state, the key tables, the main loop |
+
+Colours, fixed branches, keys, key sequences, forges and supported terminals
+are all tables: adding one is adding a line.

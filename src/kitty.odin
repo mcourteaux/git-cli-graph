@@ -1,0 +1,141 @@
+package gkg
+
+import "core:encoding/base64"
+import "core:fmt"
+import "core:hash"
+import "core:math/linalg"
+import "core:os"
+import "core:strings"
+
+// The graph as pixels, through the kitty graphics protocol. Every row is a small image of its
+// own; rows that look alike share one, so an image is sent once and afterwards only placed.
+// With pixels a column needs one cell instead of two.
+
+LANE_PITCH    :: 1.0 // distance between columns, in cell widths
+IMAGE_Z       :: -1073741825 // below text, and below cells that have a background colour
+MAX_IMAGES    :: 4096
+KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
+KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
+
+// Terminals that speak the protocol, by environment variable and a part of its value.
+kitty_terminals := [?][2]string{{"KITTY_WINDOW_ID", ""}, {"TERM", "kitty"}, {"TERM", "ghostty"}, {"TERM_PROGRAM", "ghostty"}, {"TERM_PROGRAM", "WezTerm"}}
+
+kitty_supported :: proc() -> bool {
+	for t in kitty_terminals {
+		if value, found := os.lookup_env(t[0], context.temp_allocator); found && strings.contains(value, t[1]) do return true
+	}
+	return false
+}
+
+Stroke_Kind :: enum {
+	Segment, // from a to b
+	Arc,     // quarter circle around a with radius r, in the quadrant b points into
+	Ring,    // circle around a with radius r
+	Disc,    // filled circle around a with radius r
+}
+Stroke :: struct {
+	kind:  Stroke_Kind,
+	a, b:  [2]f32,
+	r:     f32,
+	half:  f32, // half the line width
+	color: Color,
+	erase: bool, // cut a gap instead of drawing
+}
+
+// The drawing of one row, for a cell of w x h pixels.
+row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
+	pitch, mid := w * LANE_PITCH, h / 2
+	half := max(w * 0.09, 0.8)
+	bend := min(pitch, mid)
+	gap := half + max(w * 0.12, 1)
+	dot := min(pitch, h) * 0.34
+	x :: proc(col: int, pitch: f32) -> f32 {return (f32(col) + 0.5) * pitch}
+
+	strokes := make([dynamic]Stroke, context.temp_allocator)
+	for lane, col in s.lanes {
+		// A lane that begins or ends in a bend leaves the first stretch to the bend.
+		from_up, from_down := mid, mid
+		for t in s.turns do if t.col == col {
+			if t.down && !lane.up do from_down = mid + bend
+			if !t.down && !lane.down do from_up = mid - bend
+		}
+		if lane.up do append(&strokes, Stroke{kind = .Segment, a = {x(col, pitch), -half}, b = {x(col, pitch), from_up}, half = half, color = lane.up_color})
+		if lane.down do append(&strokes, Stroke{kind = .Segment, a = {x(col, pitch), from_down}, b = {x(col, pitch), h + half}, half = half, color = lane.down_color})
+	}
+	for t in s.turns {
+		side: f32 = 1 if t.col > s.node else -1
+		sink: f32 = 1 if t.down else -1
+		corner := x(t.col, pitch) - side * bend
+		run := Stroke{kind = .Segment, a = {x(s.node, pitch), mid}, b = {corner, mid}, half = half, color = t.color}
+		bridge := run
+		bridge.a.x, bridge.half, bridge.erase = x(s.node, pitch) + side * pitch / 2, gap, true
+		if (corner - bridge.a.x) * side > 0 do append(&strokes, bridge) // lines it crosses get a gap
+		append(&strokes, run)
+		append(&strokes, Stroke{kind = .Arc, a = {corner, mid + sink * bend}, b = {side, -sink}, r = bend, half = half, color = t.color})
+	}
+	center := [2]f32{x(s.node, pitch), mid}
+	append(&strokes, Stroke{kind = .Disc, a = center, r = dot + gap - half, erase = true})
+	if s.merge do append(&strokes, Stroke{kind = .Ring, a = center, r = dot - half, half = half, color = s.color})
+	else do append(&strokes, Stroke{kind = .Disc, a = center, r = dot, color = s.color})
+	return strokes[:]
+}
+
+distance :: proc(s: Stroke, p: [2]f32) -> f32 {
+	switch s.kind {
+	case .Segment:
+		ab := s.b - s.a
+		t := clamp(linalg.dot(p - s.a, ab) / max(linalg.dot(ab, ab), 1e-6), 0, 1)
+		return linalg.length(p - s.a - ab * t)
+	case .Arc:
+		rel := p - s.a
+		if rel.x * s.b.x < -0.5 || rel.y * s.b.y < -0.5 do return max(f32)
+		return abs(linalg.length(rel) - s.r)
+	case .Ring:
+		return abs(linalg.length(p - s.a) - s.r)
+	case .Disc:
+		return linalg.length(p - s.a) - s.r
+	}
+	return max(f32)
+}
+
+// Anti-aliased RGBA (not premultiplied) by coverage from the distance to each stroke.
+rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
+	pixels := make([]u8, w * h * 4, context.temp_allocator)
+	for s in strokes {
+		for y in 0 ..< h do for x in 0 ..< w {
+			cover := clamp(s.half + 0.5 - distance(s, {f32(x) + 0.5, f32(y) + 0.5}), 0, 1)
+			if cover == 0 do continue
+			px := pixels[(y * w + x) * 4:][:4]
+			below := f32(px[3]) / 255 * (1 - cover)
+			alpha := below if s.erase else below + cover
+			if !s.erase do for i in 0 ..< 3 do px[i] = u8((f32(s.color[i]) * cover + f32(px[i]) * below) / alpha)
+			px[3] = u8(alpha * 255)
+		}
+	}
+	return pixels
+}
+
+// Puts the image of a row at the cursor, sending it first if the terminal does not have it yet.
+kitty_place :: proc(sb: ^strings.Builder, images: ^map[u64]u32, s: Row_Shape, cell_w, cell_h: int) {
+	look := make([dynamic]u8, context.temp_allocator)
+	append(&look, u8(s.node), u8(s.merge), s.color.r, s.color.g, s.color.b)
+	for l in s.lanes do append(&look, u8(l.up), u8(l.down), l.up_color.r, l.up_color.g, l.up_color.b, l.down_color.r, l.down_color.g, l.down_color.b)
+	for t in s.turns do append(&look, u8(t.col), u8(t.down), t.color.r, t.color.g, t.color.b)
+	key := hash.fnv64a(look[:])
+
+	id, known := images[key]
+	if !known {
+		id = u32(len(images)) + 1
+		images[key] = id
+		w, h := int(f32(len(s.lanes) * cell_w) * LANE_PITCH + 0.5), cell_h
+		data := base64.encode(rasterize(row_strokes(s, f32(cell_w), f32(cell_h)), w, h), allocator = context.temp_allocator)
+		fmt.sbprintf(sb, "\e_Ga=t,f=32,s=%d,v=%d,i=%d,q=2,", w, h, id)
+		for len(data) > 0 {
+			chunk := data[:min(4096, len(data))]
+			data = data[len(chunk):]
+			fmt.sbprintf(sb, "m=%d;%s\e\\", int(len(data) > 0), chunk)
+			if len(data) > 0 do strings.write_string(sb, "\e_G")
+		}
+	}
+	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2\e\\", id, IMAGE_Z)
+}

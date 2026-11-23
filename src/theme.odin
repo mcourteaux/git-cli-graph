@@ -1,0 +1,59 @@
+package gkg
+
+import "core:hash"
+
+Color :: [3]u8
+
+GOLD   :: Color{255, 196, 37}
+SILVER :: Color{196, 202, 214}
+
+// Branches everybody has to find at a glance: a fixed colour, and first pick of history and columns.
+Fixed_Branch :: struct {
+	name:  string,
+	color: Color,
+	rank:  int,
+}
+fixed_branches := [?]Fixed_Branch {
+	{"main", GOLD, 0},
+	{"master", GOLD, 0},
+	{"dev", SILVER, 1},
+	{"develop", SILVER, 1},
+	{"development", SILVER, 1},
+}
+RANK_OTHER :: 2
+
+// Every other branch gets a colour from its name, so it is the same on every run and every machine.
+palette := [?]Color {
+	{240, 98, 98},
+	{96, 200, 112},
+	{72, 196, 224},
+	{108, 148, 255},
+	{178, 132, 255},
+	{240, 112, 200},
+	{56, 190, 160},
+	{255, 138, 76},
+	{160, 208, 72},
+}
+
+REMOTE_COLOR :: Color{90, 120, 200} // the "origin/" part of a label, and remotes in the filter
+TAG_COLOR    :: Color{120, 124, 134}
+HEAD_COLOR   :: Color{224, 72, 72}
+BAR_COLOR    :: Color{56, 178, 188}
+BAR_OFF      :: Color{110, 114, 122}
+
+NODE       :: '●'
+NODE_MERGE :: '○'
+
+// Box drawing by the arms a cell has: up = 1, down = 2, left = 4, right = 8.
+box := [16]rune{' ', '╵', '╷', '│', '╴', '╯', '╮', '┤', '╶', '╰', '╭', '├', '─', '┴', '┬', '┼'}
+
+branch_style :: proc(name, seed: string) -> (Color, int) {
+	for f in fixed_branches do if f.name == name do return f.color, f.rank
+	key := name if name != "" else seed
+	return palette[hash.fnv32a(transmute([]byte)key) % len(palette)], RANK_OTHER
+}
+
+blend :: proc(a, b: Color, t: f32) -> (c: Color) {
+	for i in 0 ..< 3 do c[i] = u8(f32(a[i]) * t + f32(b[i]) * (1 - t))
+	return
+}

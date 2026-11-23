@@ -1,0 +1,126 @@
+package gkg
+
+import "core:c"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "core:sys/posix"
+import "core:unicode/utf8"
+
+foreign import libc "system:c"
+foreign libc {
+	ioctl :: proc(fd: c.int, request: c.ulong, #c_vararg args: ..any) -> c.int ---
+}
+TIOCGWINSZ :: 0x5413 when ODIN_OS == .Linux else 0x40087468
+
+// Keys without a character of their own live in the private use area, so that a set of keys
+// can be written as a string.
+UP    :: ""
+DOWN  :: ""
+PGUP  :: ""
+PGDN  :: ""
+HOME  :: ""
+END   :: ""
+ENTER :: ""
+ESC   :: ""
+
+Key_Sequence :: struct {
+	bytes, key: string,
+}
+key_sequences := [?]Key_Sequence {
+	{"\e[A", UP}, {"\eOA", UP}, {"\e[B", DOWN}, {"\eOB", DOWN},
+	{"\e[5~", PGUP}, {"\e[6~", PGDN},
+	{"\e[H", HOME}, {"\eOH", HOME}, {"\e[1~", HOME},
+	{"\e[F", END}, {"\eOF", END}, {"\e[4~", END},
+	{"\r", ENTER}, {"\n", ENTER},
+}
+
+SCREEN_ON  :: "\e[?1049h\e[?25l\e[?7l\e[?1007h" // alternate screen, no cursor, no wrap, wheel sends arrows
+SCREEN_OFF :: "\e_Ga=d,d=A,q=2\e\\\e[?1007l\e[?7h\e[?25h\e[?1049l"
+
+@(private = "file")
+saved: posix.termios
+@(private = "file")
+pending: [dynamic]byte
+
+term_enter :: proc() {
+	posix.tcgetattr(posix.STDIN_FILENO, &saved)
+	raw := saved
+	raw.c_lflag -= {.ICANON, .ECHO, .ISIG, .IEXTEN}
+	raw.c_iflag -= {.IXON, .ICRNL}
+	raw.c_cc[.VMIN], raw.c_cc[.VTIME] = 1, 0
+	posix.tcsetattr(posix.STDIN_FILENO, .TCSAFLUSH, &raw)
+	os.write_string(os.stdout, SCREEN_ON)
+}
+
+term_leave :: proc() {
+	os.write_string(os.stdout, SCREEN_OFF)
+	posix.tcsetattr(posix.STDIN_FILENO, .TCSAFLUSH, &saved)
+}
+
+// Screen size in cells, and the size of one cell in pixels (0 when the terminal does not say).
+term_size :: proc() -> (rows, cols, cell_w, cell_h: int) {
+	size: struct {
+		rows, cols, width, height: u16,
+	}
+	ioctl(posix.STDOUT_FILENO, TIOCGWINSZ, &size)
+	rows, cols = int(size.rows), int(size.cols)
+	if rows > 0 && cols > 0 do cell_w, cell_h = int(size.width) / cols, int(size.height) / rows
+	return
+}
+
+@(private = "file")
+receive :: proc(timeout_ms: int) -> bool {
+	fd := posix.pollfd{fd = posix.STDIN_FILENO, events = {.IN}}
+	if posix.poll(&fd, 1, c.int(timeout_ms)) <= 0 do return false
+	buf: [256]byte
+	n := posix.read(posix.STDIN_FILENO, &buf[0], len(buf))
+	if n > 0 do append(&pending, ..buf[:n])
+	else do append(&pending, 3) // the terminal is gone: the same as pressing ctrl-c
+	return true
+}
+
+// The next key, or 0 when nothing (known) was pressed within the timeout.
+term_key :: proc(timeout_ms: int) -> rune {
+	if len(pending) == 0 && !receive(timeout_ms) do return 0
+	input := string(pending[:])
+	key, size := utf8.decode_rune(input)
+	for s in key_sequences do if strings.has_prefix(input, s.bytes) do key, size = utf8.rune_at(s.key, 0), len(s.bytes)
+	if key == '\e' {
+		key = utf8.rune_at(ESC, 0)
+		if len(input) > 2 && (input[1] == '[' || input[1] == 'O') {
+			// A sequence we have no use for: skip it up to its final byte.
+			key, size = 0, 2
+			for size < len(input) && (input[size] < 0x40 || input[size] > 0x7e) do size += 1
+			size = min(size + 1, len(input))
+		}
+	}
+	remove_range(&pending, 0, size)
+	return key
+}
+
+// Asks the terminal for its background colour, to tint rows relative to it.
+term_background :: proc() -> (bg: Color, ok: bool) {
+	os.write_string(os.stdout, "\e]11;?\e\\")
+	if !receive(200) do return
+	reply := string(pending[:])
+	defer clear(&pending)
+	at := strings.index(reply, "rgb:")
+	if at < 0 do return
+	channels := strings.split(strings.trim_right(reply[at + 4:], "\e\\\a"), "/", context.temp_allocator)
+	if len(channels) != 3 do return
+	for ch, i in channels {
+		value, _ := strconv.parse_uint(ch[:min(2, len(ch))], 16)
+		bg[i] = u8(value)
+	}
+	return bg, true
+}
+
+// Hands the terminal to another program for a while.
+term_run :: proc(command: ..string) {
+	term_leave()
+	if p, err := os.process_start({command = command, stdin = os.stdin, stdout = os.stdout, stderr = os.stderr}); err == nil {
+		_, _ = os.process_wait(p)
+	}
+	term_enter()
+}

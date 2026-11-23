@@ -1,0 +1,179 @@
+package gkg
+
+import "core:fmt"
+import "core:net"
+import "core:os"
+import "core:slice"
+import "core:strconv"
+import "core:strings"
+
+Ref_Kind :: enum {
+	Head,
+	Remote,
+	Tag,
+}
+ref_prefixes := [Ref_Kind]string {
+	.Head   = "heads/",
+	.Remote = "remotes/",
+	.Tag    = "tags/",
+}
+
+Ref :: struct {
+	kind:    Ref_Kind,
+	path:    string, // "heads/a/b", "remotes/origin/a/b", "tags/v1"
+	name:    string, // "a/b", "origin/a/b", "v1"
+	branch:  string, // the name without its remote
+	hash:    string,
+	commit:  int, // -1 when hidden or not loaded
+	hidden:  bool,
+	current: bool,
+}
+
+// Where commits and people can be looked up online. `host` is matched as a part of the remote's
+// host name, so self-hosted instances work too. Icons are Nerd Font glyphs.
+Forge :: struct {
+	host, icon:              string,
+	noreply, id_separator:   string, // "<id><separator><user>@<noreply>" addresses reveal the user name
+	profile, author, commit: string,
+}
+forges := [?]Forge {
+	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}"},
+	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}"},
+}
+
+Repo :: struct {
+	refs:          []Ref, // sorted by kind, then name
+	commits:       []Commit, // in git's date order
+	labels:        map[int][dynamic]int, // commit -> the refs pointing at it
+	tips:          []Tip,
+	head:          int, // commit of HEAD, or -1
+	detached:      bool,
+	forge:         ^Forge,
+	host, project: string,
+}
+
+git :: proc(args: ..string) -> (out: string, ok: bool) {
+	command := make([dynamic]string, context.temp_allocator)
+	append(&command, "git")
+	append(&command, ..args)
+	state, stdout, _, err := os.process_exec({command = command[:]}, context.allocator)
+	return strings.trim_right_space(string(stdout)), err == nil && state.exit_code == 0
+}
+
+repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
+	refs: [dynamic]Ref
+	listing, _ := git("for-each-ref", "--format=%(HEAD)%09%(*objectname)%09%(objectname)%09%(refname)", "refs/heads", "refs/remotes", "refs/tags")
+	for line in strings.split_lines_iterator(&listing) {
+		f := strings.split(line, "\t")
+		if len(f) != 4 do continue
+		ref := Ref{path = strings.trim_prefix(f[3], "refs/"), hash = f[1] if f[1] != "" else f[2], current = f[0] == "*", commit = -1}
+		for prefix, kind in ref_prefixes do if strings.has_prefix(ref.path, prefix) do ref.kind, ref.name = kind, ref.path[len(prefix):]
+		ref.branch = ref.name
+		if ref.kind == .Remote {
+			ref.branch = ref.name[strings.index_byte(ref.name, '/') + 1:]
+			if ref.branch == "HEAD" do continue
+		}
+		ref.hidden = is_hidden(rules, ref)
+		append(&refs, ref)
+	}
+	slice.sort_by(refs[:], proc(a, b: Ref) -> bool {return a.kind < b.kind || a.kind == b.kind && a.name < b.name})
+	r.refs = refs[:]
+
+	// The history of everything that is not filtered out.
+	args := make([dynamic]string, context.temp_allocator)
+	append(&args, "log", "--date-order", "--format=%H%x1f%P%x1f%ct%x1f%cs%x1f%an%x1f%ae%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
+	head, has_head := git("rev-parse", "-q", "--verify", "HEAD")
+	if has_head do append(&args, head)
+	for ref in refs do if !ref.hidden do append(&args, ref.hash)
+	log: string
+	if len(args) > 5 do log, _ = git(..args[:])
+
+	records := strings.split(log, "\x1e")
+	commits := make([dynamic]Commit, 0, len(records))
+	parents := make([dynamic]string, 0, len(records), context.temp_allocator)
+	index := make(map[string]int, len(records), context.temp_allocator)
+	for record in records {
+		f := strings.split_n(strings.trim_left_space(record), "\x1f", 7)
+		if len(f) != 7 do continue
+		index[f[0]] = len(commits)
+		time, _ := strconv.parse_i64(f[2])
+		append(&commits, Commit{hash = f[0], time = time, date = f[3], author = f[4], email = f[5], subject = f[6]})
+		append(&parents, f[1])
+	}
+	for &c, i in commits {
+		loaded: [dynamic]int
+		for p in strings.fields(parents[i], context.temp_allocator) do if at, ok := index[p]; ok do append(&loaded, at)
+		c.parents = loaded[:]
+	}
+	r.commits = commits[:]
+
+	for &ref, i in refs {
+		at, ok := index[ref.hash]
+		if ref.hidden || !ok do continue
+		ref.commit = at
+		if !(at in r.labels) do r.labels[at] = {}
+		append(&r.labels[at], i)
+	}
+	r.head = index[head] if head in index else -1
+	_, on_branch := git("symbolic-ref", "-q", "HEAD")
+	r.detached = !on_branch
+
+	// Who gets to claim history first: the fixed branches, then local before remote, then age,
+	// so that a branch built on top of another one leaves the older its own commits.
+	Candidate :: struct {
+		rank:   int,
+		remote: bool,
+		time:   i64,
+		tip:    Tip,
+	}
+	candidates := make([dynamic]Candidate, context.temp_allocator)
+	for ref in refs {
+		if ref.commit < 0 || ref.kind == .Tag do continue
+		_, rank := branch_style(ref.branch, "")
+		append(&candidates, Candidate{rank, ref.kind == .Remote, commits[ref.commit].time, {ref.commit, ref.branch}})
+	}
+	slice.sort_by(candidates[:], proc(a, b: Candidate) -> bool {
+		if a.rank != b.rank do return a.rank < b.rank
+		if a.remote != b.remote do return b.remote
+		if a.time != b.time do return a.time < b.time
+		return a.tip.name < b.tip.name
+	})
+	tips := make([dynamic]Tip, 0, len(candidates) + 1)
+	for c in candidates do append(&tips, c.tip)
+	if r.detached && r.head >= 0 do append(&tips, Tip{r.head, "HEAD"})
+	r.tips = tips[:]
+
+	// "git@host:group/project.git", "https://host/group/project", "ssh://git@host:22/group/project"
+	url, has_remote := git("remote", "get-url", "origin")
+	if remotes, _ := git("remote"); !has_remote && remotes != "" {
+		url, _ = git("remote", "get-url", strings.split_lines(remotes)[0])
+	}
+	has_scheme := strings.contains(url, "://")
+	if has_scheme do url = url[strings.index(url, "://") + 3:]
+	url = url[strings.index_byte(url, '@') + 1:]
+	if cut := strings.index_any(url, ":/"); cut > 0 {
+		r.host, r.project = url[:cut], strings.trim_suffix(url[cut + 1:], ".git")
+		if has_scheme && url[cut] == ':' do r.project = r.project[strings.index_byte(r.project, '/') + 1:] // port
+		for &f in forges do if strings.contains(r.host, f.host) do r.forge = &f
+	}
+	return
+}
+
+// Fills a forge URL template; the result lives until the end of the frame.
+forge_url :: proc(r: ^Repo, template: string, key := "", value := "") -> string {
+	context.allocator = context.temp_allocator
+	url, _ := strings.replace_all(template, "{host}", r.host)
+	url, _ = strings.replace_all(url, "{project}", r.project)
+	url, _ = strings.replace_all(url, key, net.percent_encode(value))
+	return url
+}
+
+author_url :: proc(r: ^Repo, c: Commit) -> string {
+	f := r.forge
+	at := strings.index_byte(c.email, '@')
+	if at > 0 && c.email[at + 1:] == f.noreply {
+		user := c.email[:at]
+		return forge_url(r, f.profile, "{user}", user[strings.index(user, f.id_separator) + 1:])
+	}
+	return forge_url(r, forge_url(r, f.author, "{email}", c.email), "{name}", c.author)
+}

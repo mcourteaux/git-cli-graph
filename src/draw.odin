@@ -1,0 +1,234 @@
+package gkg
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "core:unicode"
+
+RESET     :: "\e[0m"
+PLAIN     :: "\e[22;23;39m" // normal weight, upright, default colour: the row's background stays
+BOLD      :: "\e[1m"
+DIM       :: "\e[2m"
+CLEAR_EOL :: "\e[K"
+
+POPUP_BG   :: Color{38, 40, 52}
+POPUP_FG   :: Color{222, 224, 232}
+HASH_WIDTH :: 8
+NAME_WIDTH :: 16
+
+fg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[38;2;%d;%d;%dm", c.r, c.g, c.b)}
+bg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[48;2;%d;%d;%dm", c.r, c.g, c.b)}
+
+// Writes text into what is left of a line: at most `width` cells of it, padded to that when
+// `width` is given. `room` keeps track of the cells that remain.
+put :: proc(sb: ^strings.Builder, room: ^int, text: string, width := -1) {
+	limit := room^ if width < 0 else min(width, room^)
+	used := 0
+	for r in text {
+		w := unicode.normalized_east_asian_width(r)
+		if used + w > limit do break
+		strings.write_rune(sb, r)
+		used += w
+	}
+	for width >= 0 && used < limit {
+		strings.write_byte(sb, ' ')
+		used += 1
+	}
+	room^ -= used
+}
+
+link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
+	fmt.sbprintf(sb, "\e]8;;%s\e\\", url)
+	put(sb, room, text, width)
+	strings.write_string(sb, "\e]8;;\e\\")
+}
+
+// One commit: its piece of the graph in `graph_cells` cells, then the text on a background in a
+// faint shade of the colour of its line.
+draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape, graph_cells: int, selected: bool) {
+	repo := &app.repo
+	at := app.graph.order[row]
+	c := repo.commits[at]
+	line := app.graph.tracks[c.line]
+
+	room := graph_cells
+	if app.backend == .Kitty {
+		kitty_place(sb, &app.images, shape, app.cell_w, app.cell_h)
+	} else {
+		for cell in unicode_cells(shape) {
+			fg(sb, cell.color)
+			strings.write_rune(sb, cell.char)
+			room -= 1
+		}
+	}
+	strings.write_string(sb, RESET)
+	put(sb, &room, "", room)
+
+	room = app.cols - graph_cells
+	if base, tinted := app.bg.?; tinted do bg(sb, blend(line.color, base, 0.42 if selected else 0.14))
+	put(sb, &room, " ")
+	if .Hash in app.flags {
+		fg(sb, line.color)
+		if repo.forge != nil do link(sb, &room, forge_url(repo, repo.forge.commit, "{hash}", c.hash), c.hash, HASH_WIDTH)
+		else do put(sb, &room, c.hash, HASH_WIDTH)
+		put(sb, &room, " ")
+	}
+	strings.write_string(sb, PLAIN)
+	if .Date in app.flags {
+		strings.write_string(sb, DIM)
+		put(sb, &room, c.date, len(c.date) + 1)
+		strings.write_string(sb, PLAIN)
+	}
+	if .Author in app.flags {
+		put(sb, &room, c.author, NAME_WIDTH)
+		put(sb, &room, " ")
+		if repo.forge != nil do link(sb, &room, author_url(repo, c), repo.forge.icon, 2)
+	}
+
+	if at == repo.head && repo.detached do draw_label(sb, &room, "", "HEAD", HEAD_COLOR)
+	labels := repo.labels[at] or_else nil
+	for i in labels {
+		ref := repo.refs[i]
+		color, _ := branch_style(ref.branch, "")
+		switch ref.kind {
+		case .Head:   draw_label(sb, &room, "", ref.name, color, "◉ " if ref.current else "")
+		case .Remote: draw_label(sb, &room, ref.name[:len(ref.name) - len(ref.branch)], ref.branch, color)
+		case .Tag:    draw_label(sb, &room, "", ref.name, TAG_COLOR, "⚑ ")
+		}
+	}
+	if selected do strings.write_string(sb, BOLD)
+	put(sb, &room, c.subject)
+	strings.write_string(sb, CLEAR_EOL)
+}
+
+// A ref as a badge in the colour of its branch. The remote it lives on, if any, is set apart in
+// a colour of its own, so that "origin/x" never looks like a branch called "origin/x".
+draw_label :: proc(sb: ^strings.Builder, room: ^int, remote, name: string, color: Color, mark := "") {
+	strings.write_string(sb, "\e[7m") // inverse: the row's background shows through as the text
+	if remote != "" {
+		fg(sb, REMOTE_COLOR)
+		put(sb, room, " ")
+		put(sb, room, remote)
+	}
+	fg(sb, color)
+	put(sb, room, "" if remote != "" else " ")
+	put(sb, room, mark)
+	put(sb, room, name)
+	put(sb, room, " ")
+	strings.write_string(sb, "\e[27m" + PLAIN)
+	put(sb, room, " ")
+}
+
+// The line of shortcuts at the bottom: every key that does more than move around.
+draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
+	fmt.sbprintf(sb, "\e[%d;1H" + RESET, app.rows)
+	room := app.cols
+	for b in (popup_keys[:] if app.popup else main_keys[:]) {
+		if b.hint == "" do continue
+		text, on := "", true
+		if b.state != nil do text, on = b.state(app, b.arg)
+		strings.write_string(sb, RESET + BOLD)
+		put(sb, &room, b.hint)
+		strings.write_string(sb, RESET + "\e[30m")
+		bg(sb, BAR_COLOR if on else BAR_OFF)
+		put(sb, &room, b.label)
+		if text != "" {
+			put(sb, &room, ":")
+			put(sb, &room, text)
+		}
+		put(sb, &room, " ")
+	}
+	strings.write_string(sb, RESET + " ")
+	put(sb, &room, app.message, room - 1)
+	strings.write_string(sb, CLEAR_EOL)
+}
+
+// The ref tree with a mark per entry: shown, hidden, or some of each.
+draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
+	marks := [?]string{"[x] ", "[ ] ", "[~] "}
+	width := min(app.cols - 4, 64)
+	height := min(app.rows - 4, len(app.entries))
+	if width < 12 || height < 1 do return
+	app.entry_top = clamp(app.entry_top, app.entry_cursor - height + 1, app.entry_cursor)
+	left, top := (app.cols - width) / 2 + 1, (app.rows - height - 2) / 2 + 1
+
+	for y in -1 ..= height {
+		fmt.sbprintf(sb, "\e[%d;%dH" + RESET, top + 1 + y, left)
+		bg(sb, POPUP_BG)
+		fg(sb, POPUP_FG)
+		room := width
+		at := app.entry_top + y
+		if y < 0 || y == height {
+			put(sb, &room, "  Show branches (hidden ones are stored as rules)" if y < 0 else "", width)
+			continue
+		}
+		e := app.entries[at]
+		hidden, total := entry_state(app.repo.refs, e)
+		if at == app.entry_cursor do strings.write_string(sb, "\e[7m")
+		put(sb, &room, "", 2 + 2 * e.depth)
+		put(sb, &room, marks[0 if hidden == 0 else 1 if hidden == total else 2])
+		switch {
+		case e.kind == .Tag:
+			fg(sb, TAG_COLOR)
+		case e.ref >= 0:
+			color, _ := branch_style(app.repo.refs[e.ref].branch, "")
+			fg(sb, color)
+		case e.kind == .Remote && e.depth == 0:
+			fg(sb, REMOTE_COLOR)
+			strings.write_string(sb, BOLD)
+		}
+		put(sb, &room, e.label)
+		put(sb, &room, "/  (remote)" if e.kind == .Remote && e.depth == 0 else "/" if e.ref < 0 else "")
+		put(sb, &room, "", room)
+	}
+}
+
+draw :: proc(app: ^App) {
+	sb := &app.out
+	strings.builder_reset(sb)
+	strings.write_string(sb, "\e[?2026h") // one atomic screen update
+	if len(app.images) > MAX_IMAGES {
+		strings.write_string(sb, KITTY_FORGET)
+		clear(&app.images)
+	}
+	if app.backend == .Kitty do strings.write_string(sb, KITTY_UNPLACE)
+
+	body := app.rows - 1
+	count := len(app.graph.order)
+	app.top = clamp(app.top, app.cursor - body + 1, app.cursor)
+	app.top = clamp(app.top, 0, max(count - body, 0))
+
+	// The graph is as wide as the widest row in view.
+	shapes := make([]Row_Shape, max(body, 0), context.temp_allocator)
+	lanes := 0
+	for &s, y in shapes do if app.top + y < count {
+		s = row_shape(&app.graph, app.top + y)
+		lanes = max(lanes, len(s.lanes))
+	}
+	graph_cells := lanes * 2 if app.backend == .Unicode else int(f32(lanes) * LANE_PITCH + 0.99)
+
+	for s, y in shapes {
+		fmt.sbprintf(sb, "\e[%d;1H" + RESET, y + 1)
+		if app.top + y < count do draw_commit(app, sb, app.top + y, s, graph_cells, app.top + y == app.cursor)
+		else do strings.write_string(sb, CLEAR_EOL)
+	}
+	draw_bar(app, sb)
+	if app.popup do draw_popup(app, sb)
+	strings.write_string(sb, RESET + "\e[?2026l")
+	os.write(os.stdout, sb.buf[:])
+}
+
+// The whole graph on standard output, for pipes and pagers.
+print :: proc(app: ^App) {
+	sb := &app.out
+	for row in 0 ..< len(app.graph.order) {
+		shape := row_shape(&app.graph, row)
+		draw_commit(app, sb, row, shape, 2 * len(shape.lanes), false)
+		strings.write_string(sb, RESET + "\n")
+		if len(sb.buf) > 1 << 16 || row == len(app.graph.order) - 1 {
+			os.write(os.stdout, sb.buf[:])
+			strings.builder_reset(sb)
+			free_all(context.temp_allocator)
+		}
+	}
+}

@@ -1,0 +1,257 @@
+package gkg
+
+import "core:encoding/base64"
+import "core:fmt"
+import "core:mem/virtual"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+
+USAGE :: `git-kitty-graph: the history of a repository as a graph, clustered per branch
+
+usage: git-kitty-graph [options]      (run inside a repository; also works as "git kitty-graph")
+  -n <count>     load at most this many commits (default 20000)
+  --unicode      draw the graph with box drawing characters
+  --kitty        draw the graph with the kitty graphics protocol
+  --print        write the whole graph to standard output and exit
+  --date-order   start sorted by date instead of clustered per branch
+  --help         show this
+`
+
+Flag :: enum {
+	Hash,
+	Author,
+	Date,
+}
+Backend :: enum {
+	Unicode,
+	Kitty,
+}
+
+App :: struct {
+	arena:                        virtual.Arena, // everything that is loaded from the repository
+	filter_path:                  string,
+	rules:                        [dynamic]Rule,
+	repo:                         Repo,
+	graph:                        Graph,
+	entries:                      []Entry,
+	limit:                        int,
+	sort:                         Sort,
+	flags:                        bit_set[Flag],
+	backend:                      Backend,
+	cursor, top:                  int,
+	popup:                        bool,
+	entry_cursor, entry_top:      int,
+	message:                      string,
+	rows, cols, cell_w, cell_h:   int,
+	bg:                           Maybe(Color),
+	images:                       map[u64]u32, // what a row looks like -> its image in the terminal
+	out:                          strings.Builder,
+	quit:                         bool,
+}
+
+// Every key, what it shows in the bar at the bottom (nothing without a hint), and what it does.
+Binding :: struct {
+	keys, hint, label: string,
+	action:            proc(app: ^App, arg: int),
+	arg:               int,
+	state:             proc(app: ^App, arg: int) -> (text: string, on: bool),
+}
+main_keys := [?]Binding {
+	{UP + "k", "", "", move, -1, nil},
+	{DOWN + "j", "", "", move, 1, nil},
+	{PGUP, "", "", page, -1, nil},
+	{PGDN + " ", "", "", page, 1, nil},
+	{HOME + "g", "", "", move, min(int) / 2, nil},
+	{END + "G", "", "", move, max(int) / 2, nil},
+	{"s", "s", "Sort", toggle_sort, 0, sort_state},
+	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
+	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
+	{"d", "d", "Date", toggle_flag, int(Flag.Date), flag_state},
+	{"m", "m", "Graph", toggle_backend, 0, backend_state},
+	{"f", "f", "Filter", toggle_popup, 0, nil},
+	{"e", "e", "Edit", edit_filter, 0, nil},
+	{"y", "y", "Copy hash", copy, 0, nil},
+	{"b", "b", "Copy branch", copy, 1, nil},
+	{"c", "c", "HEAD", to_head, 0, nil},
+	{ENTER, "⏎", "Show", show_commit, 0, nil},
+	{"r", "r", "Reload", reload, 0, nil},
+	{"q\x03", "q", "Quit", quit, 0, nil},
+}
+popup_keys := [?]Binding {
+	{UP + "k", "", "", move, -1, nil},
+	{DOWN + "j", "", "", move, 1, nil},
+	{PGUP, "", "", page, -1, nil},
+	{PGDN, "", "", page, 1, nil},
+	{HOME + "g", "", "", move, min(int) / 2, nil},
+	{END + "G", "", "", move, max(int) / 2, nil},
+	{" " + ENTER, "Space", "Show/hide", toggle_entry, 0, nil},
+	{"e", "e", "Edit as text", edit_filter, 0, nil},
+	{"f" + ESC + "q", "Esc", "Close", toggle_popup, 0, nil},
+	{"\x03", "", "", quit, 0, nil},
+}
+
+move :: proc(app: ^App, by: int) {
+	if app.popup do app.entry_cursor = clamp(app.entry_cursor + by, 0, max(len(app.entries) - 1, 0))
+	else do app.cursor = clamp(app.cursor + by, 0, max(len(app.graph.order) - 1, 0))
+}
+page :: proc(app: ^App, by: int) {move(app, by * max(app.rows - 3, 1))}
+quit :: proc(app: ^App, _: int) {app.quit = true}
+reload :: proc(app: ^App, _: int) {load(app)}
+toggle_popup :: proc(app: ^App, _: int) {app.popup = !app.popup}
+toggle_flag :: proc(app: ^App, flag: int) {app.flags ~= {Flag(flag)}}
+flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
+sort_state :: proc(app: ^App, _: int) -> (string, bool) {return "branch" if app.sort == .Cluster else "date", true}
+backend_state :: proc(app: ^App, _: int) -> (string, bool) {return "kitty" if app.backend == .Kitty else "unicode", true}
+
+toggle_sort :: proc(app: ^App, _: int) {
+	app.sort = Sort((int(app.sort) + 1) % len(Sort))
+	layout(app, selected(app))
+}
+
+toggle_backend :: proc(app: ^App, _: int) {
+	if app.backend == .Kitty do app.backend = .Unicode
+	else if app.cell_w > 0 do app.backend = .Kitty
+	else do app.message = "this terminal does not report its size in pixels"
+}
+
+to_head :: proc(app: ^App, _: int) {
+	if app.repo.head >= 0 do app.cursor = app.repo.commits[app.repo.head].row
+}
+
+// Puts the hash or the branch of the selected commit on the clipboard (OSC 52).
+copy :: proc(app: ^App, branch: int) {
+	if len(app.graph.order) == 0 do return
+	at := app.graph.order[app.cursor]
+	c := app.repo.commits[at]
+	text := c.hash
+	if branch == 1 {
+		text = app.graph.tracks[c.line].name // the line it is on, unless a branch points right here
+		labels := app.repo.labels[at] or_else nil
+		#reverse for i in labels do if ref := app.repo.refs[i]; ref.kind != .Tag do text = ref.name
+	}
+	if text == "" {
+		app.message = "this commit is on a branch that no longer exists"
+		return
+	}
+	fmt.fprintf(os.stdout, "\e]52;c;%s\e\\", base64.encode(transmute([]byte)text, allocator = context.temp_allocator))
+	app.message = fmt.aprintf("copied %s", text)
+}
+
+show_commit :: proc(app: ^App, _: int) {
+	if len(app.graph.order) > 0 do term_run("git", "show", app.repo.commits[app.graph.order[app.cursor]].hash)
+}
+
+edit_filter :: proc(app: ^App, _: int) {
+	if !os.exists(app.filter_path) do filter_save(app.filter_path, nil)
+	editor := os.get_env("VISUAL", context.temp_allocator)
+	if editor == "" do editor = os.get_env("EDITOR", context.temp_allocator)
+	if editor == "" do editor = "vi"
+	term_run("sh", "-c", strings.concatenate({editor, " \"$1\""}, context.temp_allocator), "sh", app.filter_path)
+	load(app)
+}
+
+toggle_entry :: proc(app: ^App, _: int) {
+	if len(app.entries) == 0 do return
+	filter_toggle(&app.rules, app.repo.refs, app.entries[app.entry_cursor])
+	saved := filter_save(app.filter_path, app.rules[:])
+	load(app)
+	if !saved do app.message = "could not write the filter file"
+}
+
+selected :: proc(app: ^App) -> string {
+	if app.cursor >= len(app.graph.order) do return ""
+	return strings.clone(app.repo.commits[app.graph.order[app.cursor]].hash, context.temp_allocator)
+}
+
+// Reads the filter and the repository again. All of it lives in the arena, which is emptied first.
+load :: proc(app: ^App) {
+	keep := selected(app)
+	app.message = ""
+	free_all(context.allocator)
+	app.rules = filter_load(app.filter_path)
+	app.repo = repo_load(app.rules[:], app.limit)
+	app.entries = filter_entries(app.repo.refs)
+	app.entry_cursor = min(app.entry_cursor, max(len(app.entries) - 1, 0))
+	if len(app.repo.commits) == app.limit do app.message = fmt.aprintf("showing the newest %d commits (-n for more)", app.limit)
+	layout(app, keep)
+}
+
+// Builds the graph, and puts the cursor back on the commit it was on, or else on HEAD.
+layout :: proc(app: ^App, keep: string) {
+	app.graph = graph_build(app.repo.commits, app.repo.tips, app.sort)
+	app.cursor = 0
+	if app.repo.head >= 0 do app.cursor = app.repo.commits[app.repo.head].row
+	for c in app.repo.commits do if c.hash == keep do app.cursor = c.row
+	app.top = app.cursor - app.rows / 2
+}
+
+main :: proc() {
+	app := new(App)
+	app.limit, app.flags = 20000, {.Hash, .Author, .Date}
+	app.out = strings.builder_make()
+	app.images = make(map[u64]u32)
+	printing := !os.is_tty(os.stdout)
+	if kitty_supported() do app.backend = .Kitty
+
+	for i := 1; i < len(os.args); i += 1 {
+		switch os.args[i] {
+		case "--unicode": app.backend = .Unicode
+		case "--kitty":   app.backend = .Kitty
+		case "--print":   printing = true
+		case "--date-order": app.sort = .Chronological
+		case "-n":
+			i += 1
+			if i < len(os.args) do app.limit = strconv.parse_int(os.args[i]) or_else app.limit
+		case:
+			fmt.print(USAGE)
+			os.exit(0 if os.args[i] == "--help" else 2)
+		}
+	}
+
+	git_dir, in_repo := git("rev-parse", "--path-format=absolute", "--git-common-dir")
+	if !in_repo {
+		fmt.eprintln("git-kitty-graph: not inside a git repository")
+		os.exit(1)
+	}
+	app.filter_path = strings.concatenate({git_dir, "/", FILTER_FILE})
+
+	_ = virtual.arena_init_growing(&app.arena)
+	context.allocator = virtual.arena_allocator(&app.arena)
+
+	if printing {
+		app.backend, app.cols = .Unicode, max(int) / 2
+		load(app)
+		print(app)
+		return
+	}
+
+	term_enter()
+	defer term_leave()
+	if base, ok := term_background(); ok do app.bg = base
+	else do app.bg = Color{}
+	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
+	if app.cell_w == 0 do app.backend = .Unicode
+	load(app)
+
+	for !app.quit {
+		rows, cols, cell_w, cell_h := term_size()
+		if cell_w != app.cell_w || cell_h != app.cell_h {
+			os.write_string(os.stdout, KITTY_FORGET) // images are made for one cell size
+			clear(&app.images)
+		}
+		app.rows, app.cols, app.cell_w, app.cell_h = rows, cols, cell_w, cell_h
+		draw(app)
+		free_all(context.temp_allocator)
+
+		key := term_key(250)
+		if key == 0 do continue
+		app.message = ""
+		for b in (popup_keys[:] if app.popup else main_keys[:]) {
+			if strings.contains_rune(b.keys, key) {
+				b.action(app, b.arg)
+				break
+			}
+		}
+	}
+}
