@@ -46,15 +46,18 @@ link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
 	if url != "" do strings.write_string(sb, "\e]8;;\e\\")
 }
 
-// Two cells for a person, linked to where they are online: their picture where pictures can be
-// drawn and there is one, else the icon of the forge.
+// Two cells for a person, linked to where they are online: their picture, round, where pictures
+// can be drawn and there is one, else the icon of the forge.
 draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author) {
 	person := person_of(a.email)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
 	if app.backend == .Kitty && !app.popup && person.pixels != nil && room^ >= PERSON_WIDTH {
 		key := hash.fnv64a(transmute([]byte)a.email, seed = 0x9e3779b97f4a7c15)
-		kitty_show(sb, &app.images, key, person.pixels, person.width, person.height, PICTURE_Z, PERSON_WIDTH)
+		w, h := PERSON_WIDTH * app.cell_w, app.cell_h
+		pixels: []u8
+		if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
+		kitty_show(sb, &app.images, key, pixels, w, h, PICTURE_Z)
 		icon = ""
 	}
 	link(sb, room, url, icon, PERSON_WIDTH)

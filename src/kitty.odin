@@ -14,6 +14,7 @@ import "core:strings"
 LANE_PITCH    :: 1.0 // distance between columns, in cell widths
 GRAPH_Z       :: -1073741825 // below text, and below cells that have a background colour
 PICTURE_Z     :: -1 // below text, above the background of its row
+PICTURE_MARGIN :: 1 // pixels kept free around a picture
 MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
@@ -116,9 +117,30 @@ rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
 	return pixels
 }
 
+// A picture as a disc in a box of w x h pixels, with a pixel to spare on every side so that
+// neighbours never touch.
+round_picture :: proc(pixels: []u8, pw, ph, w, h: int) -> []u8 {
+	out := make([]u8, w * h * 4, context.temp_allocator)
+	d := min(w, h) - 2 * PICTURE_MARGIN
+	if d < 2 do return out
+	left, top := (w - d) / 2, (h - d) / 2
+	for y in 0 ..< d do for x in 0 ..< d {
+		// The average of the pixels of the picture that land on this one.
+		x0, y0 := x * pw / d, y * ph / d
+		x1, y1 := max((x + 1) * pw / d, x0 + 1), max((y + 1) * ph / d, y0 + 1)
+		sum: [4]int
+		for sy in y0 ..< y1 do for sx in x0 ..< x1 do for i in 0 ..< 4 do sum[i] += int(pixels[(sy * pw + sx) * 4 + i])
+		edge := f32(d) / 2 - linalg.length([2]f32{f32(x) + 0.5 - f32(d) / 2, f32(y) + 0.5 - f32(d) / 2})
+		to := out[((top + y) * w + left + x) * 4:]
+		for i in 0 ..< 4 do to[i] = u8(sum[i] / ((x1 - x0) * (y1 - y0)))
+		to[3] = u8(f32(to[3]) * clamp(edge, 0, 1))
+	}
+	return out
+}
+
 // Puts an image at the cursor, sending it first if the terminal does not have it yet. Images
-// are known by `key`; `cols` > 0 scales it to that many cells of one row.
-kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels: []u8, w, h: int, z: int, cols := 0) {
+// are known by `key`.
+kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels: []u8, w, h: int, z: int) {
 	id, known := images[key]
 	if !known {
 		id = u32(len(images)) + 1
@@ -132,9 +154,7 @@ kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels:
 			if len(data) > 0 do strings.write_string(sb, "\e_G")
 		}
 	}
-	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2", id, z)
-	if cols > 0 do fmt.sbprintf(sb, ",c=%d,r=1", cols)
-	strings.write_string(sb, "\e\\")
+	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2\e\\", id, z)
 }
 
 // The image of a row of the graph.

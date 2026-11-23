@@ -38,12 +38,16 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 
 ### Looking people up
 
-User names come from no-reply addresses, or else from GitHub's user search
-by e-mail address; pictures from GitHub, or else from Gravatar. This happens
+User names come from no-reply addresses, or else from GitHub: first its user
+search by e-mail address, which only knows public addresses, then the
+commits of the project by that address, which GitHub attributes to an
+account even when the address is private. Pictures come from GitHub, or
+else from Gravatar, and are drawn round with a pixel of air around them. This happens
 in the background through `curl`, and everything found (or not found) is
 kept in `~/.cache/git-kitty-graph`, so each address is asked for once.
-GitHub rations the search to 10 a minute, or 30 with a token in `GH_TOKEN`
-or `GITHUB_TOKEN`. `--offline` uses the cache only. Delete the cache
+GitHub rations this: 10 searches a minute and 60 commit lookups an hour,
+or 30 a minute and 5000 an hour with a token in `GH_TOKEN` or `GITHUB_TOKEN`
+(for instance `GH_TOKEN=$(gh auth token)`). `--offline` uses the cache only. Delete the cache
 directory to look everybody up afresh.
 
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,

@@ -35,11 +35,14 @@ Forge :: struct {
 	host, icon:              string,
 	noreply, id_separator:   string, // "<id><separator><user>@<noreply>" addresses reveal the user name
 	profile, author, commit: string,
-	search, picture:         string, // finding a user by e-mail address, and their picture; "" if not possible
+	// Finding a user by e-mail address, tried in order: the user search only knows public
+	// addresses, the commits of the project know whoever wrote one. And the user's picture.
+	lookups:                 [2]string,
+	picture:                 string,
 }
 forges := [?]Forge {
-	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}", "https://api.{host}/search/users?q={email}+in:email", "https://{host}/{user}.png?size=64"},
-	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", "", ""},
+	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}", {"https://api.{host}/search/users?q={email}+in:email", "https://api.{host}/repos/{project}/commits?author={email}&per_page=1"}, "https://{host}/{user}.png?size=64"},
+	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", {}, ""},
 }
 
 Repo :: struct {

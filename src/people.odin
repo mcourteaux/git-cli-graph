@@ -15,8 +15,8 @@ import "core:time"
 
 // Who the people behind the commits are on the forge, and what they look like. A background
 // thread works through the people that were asked for, most recent request first: their user
-// name from a no-reply address or else from the forge's user search, their picture from the
-// forge or else from Gravatar. Both are kept in the cache directory, so that every address is
+// name from a no-reply address or else by asking the forge, their picture from the forge or
+// else from Gravatar. Both are kept in the cache directory, so that every address is
 // looked up once, and `curl` does the talking to keep the network out of this binary.
 
 Author :: struct {
@@ -45,6 +45,7 @@ state: struct {
 	dir:       string,
 	forge:     ^Forge,
 	host:      string,
+	project:   string,
 	token:     string,
 	api_ready: time.Time,
 	offline:   bool, // only use what is in the cache
@@ -59,7 +60,7 @@ people_start :: proc(repo: ^Repo, offline: bool) {
 	if base == "" do base = strings.concatenate({os.get_env("HOME", context.allocator), "/.cache"})
 	state.dir = strings.concatenate({base, "/", CACHE_DIR})
 	if os.make_directory_all(strings.concatenate({state.dir, "/pictures"})) != nil && !os.exists(state.dir) do return
-	state.forge, state.host = repo.forge, strings.clone(repo.host)
+	state.forge, state.host, state.project = repo.forge, strings.clone(repo.host), strings.clone(repo.project)
 	for name in TOKEN_VARS do if state.token == "" do state.token = os.get_env(name, context.allocator)
 
 	cached, _ := os.read_entire_file(logins_path(), context.allocator)
@@ -98,7 +99,7 @@ logins_path :: proc() -> string {
 @(private = "file")
 needs_search :: proc(email: string) -> bool {
 	_, direct := noreply_user(state.forge, email)
-	return !direct && !(email in state.logins) && !state.offline && state.forge != nil && state.forge.search != ""
+	return !direct && !(email in state.logins) && !state.offline && state.forge != nil && state.forge.lookups[0] != ""
 }
 
 @(private = "file")
@@ -140,38 +141,47 @@ curl :: proc(args: ..string) -> (out: []byte, exit_code: int) {
 @(private = "file")
 lookup :: proc(email: string) -> (p: Person, found: bool) {
 	f := state.forge
-	fake := Repo{host = state.host}
+	fake := Repo{host = state.host, project = state.project}
 
 	login, known := noreply_user(f, email)
 	if !known do login, known = state.logins[email]
 	if !known && needs_search(email) {
-		args := make([dynamic]string, context.temp_allocator)
-		append(&args, "--write-out", "\n%{http_code}", forge_url(&fake, f.search, "{email}", email))
-		if state.token != "" do append(&args, "--header", fmt.tprintf("Authorization: Bearer %s", state.token))
-		out, _ := curl(..args[:])
-		body := string(out)
-		status := body[strings.last_index_byte(body, '\n') + 1:]
-		switch status {
-		case "200":
-			result: struct {
-				items: []struct {
-					login: string,
-				},
+		for template in f.lookups {
+			if template == "" || login != "" do continue
+			args := make([dynamic]string, context.temp_allocator)
+			append(&args, "--write-out", "\n%{http_code}", forge_url(&fake, template, "{email}", email))
+			if state.token != "" do append(&args, "--header", fmt.tprintf("Authorization: Bearer %s", state.token))
+			out, _ := curl(..args[:])
+			body := string(out)
+			status := body[strings.last_index_byte(body, '\n') + 1:]
+			if status != "200" && status != "422" { 	// 422: a question the forge cannot make sense of
+				// Asked too much, or no network: this one has to wait, like all that need asking.
+				sync.guard(&state.lock)
+				state.api_ready = time.time_add(time.now(), API_PAUSE)
+				return
 			}
-			json.unmarshal_string(body[:len(body) - len(status)], &result, allocator = context.temp_allocator)
-			if len(result.items) > 0 do login = result.items[0].login
-			known = true
-			// Remember it, also when there is nobody: asking is slow and rationed.
-			sync.guard(&state.lock)
-			state.logins[strings.clone(email, os.heap_allocator())] = strings.clone(login, os.heap_allocator())
-			if file, err := os.open(logins_path(), {.Write, .Create, .Append}); err == nil {
-				fmt.fprintf(file, "%s\t%s\n", email, login)
-				os.close(file)
+			// {"items": [{"login": ...}]} from the user search, [{"author": {"login": ...}}] from the commits.
+			User :: struct {
+				login: string,
 			}
-		case "403", "429":
-			sync.guard(&state.lock)
-			state.api_ready = time.time_add(time.now(), API_PAUSE)
-			return
+			users: struct {
+				items: []User,
+			}
+			commits: []struct {
+				author: User,
+			}
+			body = body[:len(body) - len(status)]
+			json.unmarshal_string(body, &users, allocator = context.temp_allocator)
+			json.unmarshal_string(body, &commits, allocator = context.temp_allocator)
+			if len(users.items) > 0 do login = users.items[0].login
+			if len(commits) > 0 do login = commits[0].author.login
+		}
+		// Remember it, also when there is nobody: asking is slow and rationed.
+		sync.guard(&state.lock)
+		state.logins[strings.clone(email, os.heap_allocator())] = strings.clone(login, os.heap_allocator())
+		if file, err := os.open(logins_path(), {.Write, .Create, .Append}); err == nil {
+			fmt.fprintf(file, "%s\t%s\n", email, login)
+			os.close(file)
 		}
 	}
 	p.login = strings.clone(login, os.heap_allocator())
