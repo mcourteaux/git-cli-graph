@@ -111,6 +111,14 @@ directory to look everybody up afresh.
   right edge with the mouse. The widths are remembered with the other
   settings (`Hash_Width 12`, `Names_Width 24` in the settings file).
 
+- `o` opens the settings for the finer points, each a number to move with
+  the left and right arrows (`u` puts back the usual value): the shading of
+  rows and of the selected row, the glow of `main` and `dev` and its reach,
+  how solid the remote part of a label is, the width of a graph column in
+  the pixel backends, pictures per commit, rows per step of the wheel and
+  how many commits to load. They take effect at once and are kept in the
+  settings file under their names (`Row_Shade 0.14`, ...).
+
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
 page up/down or ctrl-u/ctrl-d, home/end, the mouse wheel; a click selects
 a commit, or an entry or tab in the filter). As the mouse is reported to the
@@ -164,6 +172,7 @@ them again, the last matching line wins. Patterns are tried against both
 | `src/git.odin` | reading refs and commits; forge table |
 | `src/filter.odin` | filter rules and the ref tree |
 | `src/people.odin` | user names and pictures of authors, looked up in the background |
+| `src/tune.odin` | the numbers of the settings popup, and the popup |
 | `src/stats.odin` | files and lines changed per commit, asked of git in the background |
 | `src/draw.odin` | rows, labels, shortcut bar, popup |
 | `src/term.odin` | keys, terminal queries (`term_posix.odin`, `term_windows.odin`: raw mode, size, input) |

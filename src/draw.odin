@@ -17,7 +17,6 @@ POPUP_BG   :: Color{38, 40, 52}
 POPUP_FG   :: Color{222, 224, 232}
 POPUP_EDGE :: Color{128, 134, 160}
 PERSON_WIDTH :: 2
-MAX_PEOPLE :: 3 // pictures per commit
 
 fg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[38;2;%d;%d;%dm", c.r, c.g, c.b)}
 bg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[48;2;%d;%d;%dm", c.r, c.g, c.b)}
@@ -114,7 +113,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		if graph_cells > 0 {
 			put(sb, &room, "", room)
 			key, behind := row_key(shape), app.bg.? or_else Color{}
-			w, h := int(f32(len(shape.lanes) * app.cell_w) * LANE_PITCH + 0.5), app.cell_h
+			w, h := int(f32(len(shape.lanes) * app.cell_w) * tune[.Lane_Width] + 0.5), app.cell_h
 			pixels: []u8
 			if !image_known(app, key, behind) do pixels = rasterize(row_strokes(shape, f32(app.cell_w), f32(app.cell_h)), w, h)
 			// Where the graph cannot go below a popup by itself, it ends where the popup begins.
@@ -126,7 +125,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		for cell in unicode_cells(shape, .Plain_Lines not_in app.flags) {
 			// The branches everybody looks for glow here too: their cells are faintly lit.
 			base, known := app.bg.?
-			if known && cell.char != ' ' && is_fixed_color(cell.color) do bg(sb, blend(cell.color, base, CELL_GLOW))
+			if known && cell.char != ' ' && is_fixed_color(cell.color) do bg(sb, blend(cell.color, base, tune[.Glow] * CELL_GLOW))
 			else do strings.write_string(sb, "\e[49m")
 			fg(sb, cell.color)
 			strings.write_rune(sb, cell.char)
@@ -140,7 +139,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	row_bg := "\e[49m"
 	tint: Color
 	if base, tinted := app.bg.?; tinted {
-		tint = blend(line.color, base, 0.42 if selected else 0.14)
+		tint = blend(line.color, base, tune[.Selected_Shade if selected else .Row_Shade])
 		row_bg = fmt.tprintf("\e[48;2;%d;%d;%dm", tint.r, tint.g, tint.b)
 	}
 	strings.write_string(sb, row_bg)
@@ -270,7 +269,7 @@ draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, 
 	put(sb, room, PILL_LEFT)
 	// Inverse: the colour of the pill is the foreground, the colour of its text the background.
 	strings.write_string(sb, "\e[7m")
-	bg(sb, blend(REMOTE_TEXT, color, REMOTE_OPACITY)) // as if see-through: part pill, part text
+	bg(sb, blend(REMOTE_TEXT, color, tune[.Remote_Fade])) // as if see-through: part pill, part text
 	strings.write_string(sb, BOLD)
 	put(sb, room, remote)
 	put(sb, room, ":" if remote != "" else "") // not the "/" git writes: that one also separates parts of a name
@@ -480,7 +479,7 @@ forget_images :: proc(app: ^App, sb: ^strings.Builder) {
 // How many people of a commit get a place: none when there is neither a picture nor a link to show.
 people_shown :: proc(app: ^App, row: int) -> int {
 	if app.backend == .Unicode && app.repo.forge == nil do return 0
-	return min(len(app.repo.commits[app.graph.order[row]].authors), MAX_PEOPLE)
+	return min(len(app.repo.commits[app.graph.order[row]].authors), int(tune[.People]))
 }
 
 draw :: proc(app: ^App) {
@@ -500,6 +499,8 @@ draw :: proc(app: ^App) {
 		app.cover = {left - 1, top - 1, left + width, top + height}
 	} else if p, shown := popup_place(app); shown && app.popup {
 		app.cover = {p.left - 1, p.top - 1, p.left + p.width, p.top + p.height + 3}
+	} else if x, y, w, h, fits := settings_place(app); fits && app.settings {
+		app.cover = {x - 1, y - 1, x + w, y + h}
 	}
 	app.top = clamp(app.top, app.cursor - body + 1, app.cursor)
 	app.top = clamp(app.top, 0, max(count - body, 0))
@@ -513,7 +514,7 @@ draw :: proc(app: ^App) {
 		lanes = max(lanes, len(s.lanes))
 		people = max(people, people_shown(app, app.top + y))
 	}
-	graph_cells := lanes * 2 if app.backend == .Unicode else int(f32(lanes) * LANE_PITCH + 0.99)
+	graph_cells := lanes * 2 if app.backend == .Unicode else int(f32(lanes) * tune[.Lane_Width] + 0.99)
 
 	for s, y in shapes {
 		fmt.sbprintf(sb, "\e[%d;1H" + RESET, y + 1)
@@ -523,6 +524,7 @@ draw :: proc(app: ^App) {
 	draw_bar(app, sb)
 	if app.popup do draw_popup(app, sb)
 	if app.overview != nil do draw_overview(app, sb)
+	if app.settings do draw_settings(app, sb)
 	strings.write_string(sb, RESET + "\e[?2026l")
 	os.write(os.stdout, sb.buf[:])
 }

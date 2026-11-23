@@ -58,7 +58,6 @@ BREAKING_COLOR :: Color{255, 70, 70} // the "!" of a breaking change
 REMOTE_COLOR :: Color{90, 120, 200} // remotes in the filter
 // The "origin/" part of a label: bold text that lets the colour of its pill shine through.
 REMOTE_TEXT    :: Color{0, 0, 0}
-REMOTE_OPACITY :: 0.45
 TAG_COLOR    :: Color{120, 124, 134}
 HEAD_COLOR   :: Color{224, 72, 72}
 BAR_COLOR    :: Color{56, 178, 188}
@@ -83,8 +82,6 @@ branch_commits := [16]rune {
 	'\uf5ee', '\uf5f8', '\uf5f6', '\uf5fa', '\uf5f2', '\uf602', '\uf5fe', '\uf606',
 	'\uf5f0', '\uf600', '\uf5fc', '\uf604', '\uf5f4', '\uf60a', '\uf608', '\uf60c',
 }
-
-CELL_GLOW :: 0.2 // how much of its colour a cell of the unicode graph gets as background when it glows
 
 // Box drawing by the arms a cell has: up = 1, down = 2, left = 4, right = 8.
 box := [16]rune{' ', '╵', '╷', '│', '╴', '╯', '╮', '┤', '╶', '╰', '╭', '├', '─', '┴', '┬', '┼'}

@@ -11,12 +11,9 @@ import "core:strings"
 // own; rows that look alike share one, so an image is sent once and afterwards only placed.
 // With pixels a column needs one cell instead of two.
 
-LANE_PITCH    :: 1.0 // distance between columns, in cell widths
 GRAPH_Z       :: -1073741825 // below text, and below cells that have a background colour
 PICTURE_Z     :: -1 // below text, above the background of its row
 PICTURE_MARGIN :: 1 // pixels kept free around a picture
-GLOW_REACH    :: 0.42 // how far the halo of a fixed branch reaches, in cell widths
-GLOW_STRENGTH :: 0.5 // its opacity right at the line
 MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
@@ -61,7 +58,7 @@ Stroke :: struct {
 
 // The drawing of one row, for a cell of w x h pixels.
 row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
-	pitch, mid := w * LANE_PITCH, h / 2
+	pitch, mid := w * tune[.Lane_Width], h / 2
 	half := max(w * 0.09, 0.8)
 	bend := min(pitch, mid)
 	gap := half + max(w * 0.12, 1)
@@ -105,7 +102,7 @@ row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 	// The branches everybody looks for glow: each of their strokes also casts a halo.
 	for stroke in strokes[:] do if !stroke.erase && is_fixed_color(stroke.color) {
 		halo := stroke
-		halo.glow = w * GLOW_REACH
+		halo.glow = w * tune[.Glow_Reach]
 		append(&strokes, halo)
 	}
 	return strokes[:]
@@ -142,7 +139,7 @@ rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
 			away := distance(s, {f32(x) + 0.5, f32(y) + 0.5}) - s.half
 			if s.glow > 0 {
 				fade := 1 - clamp(away / s.glow, 0, 1)
-				if strength := GLOW_STRENGTH * fade * fade; strength > glow[at] do glow[at], glow_color[at] = strength, s.color
+				if strength := tune[.Glow] * fade * fade; strength > glow[at] do glow[at], glow_color[at] = strength, s.color
 				continue
 			}
 			cover := clamp(0.5 - away, 0, 1)

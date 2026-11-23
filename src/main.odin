@@ -87,7 +87,10 @@ App :: struct {
 	entries:                      []Entry,
 	tabs:                         []Tab,
 	tab:                          int,
-	limit:                        int,
+	limit:                        Maybe(int), // from the command line: goes before the setting
+	settings:                     bool, // the settings popup is open
+	settings_cursor:              int,
+	loaded_limit:                 int, // how many commits were asked for the last time
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
 	date:                         Date_Mode,
@@ -130,8 +133,8 @@ main_keys := [?]Binding {
 	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
-	{WHEEL_UP, "", "", move, -3, nil},
-	{WHEEL_DOWN, "", "", move, 3, nil},
+	{WHEEL_UP, "", "", wheel, -1, nil},
+	{WHEEL_DOWN, "", "", wheel, 1, nil},
 	{CLICK, "", "", click, 0, nil},
 	{DRAG, "", "", drag, 0, nil},
 	{RELEASE, "", "", drop, 0, nil},
@@ -150,8 +153,22 @@ main_keys := [?]Binding {
 	{"c", "c", "HEAD", to_head, 0, nil},
 	{" ", "Space", "Overview", toggle_overview, 0, nil},
 	{ENTER, "⏎", "Diff", show_commit, 0, nil},
+	{"o", "o", "Options", toggle_settings, 0, nil},
 	{"r", "r", "Reload", reload, 0, nil},
 	{"q\x03", "q", "Quit", quit, 0, nil},
+}
+settings_keys := [?]Binding {
+	{UP + "k", "", "", move, -1, nil},
+	{DOWN + "j", "", "", move, 1, nil},
+	{HOME + "g", "", "", move, min(int) / 2, nil},
+	{END + "G", "", "", move, max(int) / 2, nil},
+	{LEFT + "h-", "←→", "Change", adjust, -1, nil},
+	{RIGHT + "l+=", "", "", adjust, 1, nil},
+	{WHEEL_UP, "", "", adjust, 1, nil},
+	{WHEEL_DOWN, "", "", adjust, -1, nil},
+	{"u", "u", "Usual value", adjust, 0, nil},
+	{"o" + ESC + "q" + ENTER, "Esc", "Close", toggle_settings, 0, nil},
+	{"\x03", "", "", quit, 0, nil},
 }
 overview_keys := [?]Binding {
 	{UP + "k", "", "", move, -1, nil},
@@ -160,8 +177,8 @@ overview_keys := [?]Binding {
 	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
-	{WHEEL_UP, "", "", move, -3, nil},
-	{WHEEL_DOWN, "", "", move, 3, nil},
+	{WHEEL_UP, "", "", wheel, -1, nil},
+	{WHEEL_DOWN, "", "", wheel, 1, nil},
 	{ENTER, "⏎", "Diff", show_commit, 0, nil},
 	{" " + ESC + "q", "Space", "Close", toggle_overview, 0, nil},
 	{"\x03", "", "", quit, 0, nil},
@@ -173,8 +190,8 @@ popup_keys := [?]Binding {
 	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
-	{WHEEL_UP, "", "", move, -3, nil},
-	{WHEEL_DOWN, "", "", move, 3, nil},
+	{WHEEL_UP, "", "", wheel, -1, nil},
+	{WHEEL_DOWN, "", "", wheel, 1, nil},
 	{CLICK, "", "", click, 0, nil},
 	{LEFT + BACKTAB + "h", "", "", switch_tab, -1, nil},
 	{RIGHT + TAB + "l", "Tab", "Next tab", switch_tab, 1, nil},
@@ -194,7 +211,30 @@ progress :: proc() -> (busy: bool, found: int) {
 
 // The keys that count right now.
 bindings :: proc(app: ^App) -> []Binding {
-	return overview_keys[:] if app.overview != nil else popup_keys[:] if app.popup else main_keys[:]
+	return settings_keys[:] if app.settings else overview_keys[:] if app.overview != nil else popup_keys[:] if app.popup else main_keys[:]
+}
+
+wheel :: proc(app: ^App, direction: int) {move(app, direction * int(tune[.Wheel_Step]))}
+
+// Opens the settings, or closes them: then they are saved, and what could not follow along
+// while they were changed (how much history there is) follows now.
+toggle_settings :: proc(app: ^App, _: int) {
+	app.settings = !app.settings
+	if app.settings do return
+	settings_save(app)
+	if app.limit == nil && int(tune[.Commits]) != app.loaded_limit do load(app)
+}
+
+// Moves the selected setting a step down or up, or with 0 back to its usual value.
+adjust :: proc(app: ^App, direction: int) {
+	t := Tune(app.settings_cursor)
+	info := tunes[t]
+	tune[t] = clamp(tune[t] + f32(direction) * info.step, info.low, info.high) if direction != 0 else info.usual
+	if info.pictures {
+		strings.builder_reset(&app.out)
+		forget_images(app, &app.out)
+		os.write(os.stdout, app.out.buf[:])
+	}
 }
 
 // Opens the overview of the selected commit, or closes it.
@@ -210,6 +250,10 @@ toggle_overview :: proc(app: ^App, _: int) {
 }
 
 move :: proc(app: ^App, by: int) {
+	if app.settings {
+		app.settings_cursor = clamp(app.settings_cursor + by, 0, len(Tune) - 1)
+		return
+	}
 	if app.overview != nil {
 		app.overview_top += clamp(by, -len(app.overview), len(app.overview)) // clamped to its range when drawn
 		return
@@ -304,9 +348,10 @@ settings_load :: proc(app: ^App) {
 			app.author = reflect.enum_from_name(Author_Mode, f[1]) or_else app.author
 		} else if len(f) == 2 && f[0] == "Sort" {
 			app.sort = reflect.enum_from_name(Sort, f[1]) or_else app.sort
-		} else if len(f) == 2 {
-			w := reflect.enum_from_name(Width, f[0]) or_continue
+		} else if w, is_width := reflect.enum_from_name(Width, f[0]); len(f) == 2 && is_width {
 			app.widths[w] = clamp(strconv.parse_int(f[1]) or_else app.widths[w], width_limits[w][0], width_limits[w][1])
+		} else if t, is_tune := reflect.enum_from_name(Tune, f[0]); len(f) == 2 && is_tune {
+			tune[t] = clamp(strconv.parse_f32(f[1]) or_else tune[t], tunes[t].low, tunes[t].high)
 		}
 	}
 }
@@ -320,6 +365,7 @@ settings_save :: proc(app: ^App) {
 	fmt.sbprintln(&sb, "Date", app.date)
 	fmt.sbprintln(&sb, "Sort", app.sort)
 	fmt.sbprintln(&sb, "Author", app.author)
+	for _, t in tunes do fmt.sbprintln(&sb, t, tune_text(t))
 	_ = os.write_entire_file(path, sb.buf[:])
 }
 author_state :: proc(app: ^App, _: int) -> (string, bool) {return author_names[app.author], app.author != .Off}
@@ -434,7 +480,8 @@ load :: proc(app: ^App) {
 	app.message = ""
 	free_all(context.allocator)
 	app.rules = filter_load(app.filter_path)
-	app.repo = repo_load(app.rules[:], app.limit)
+	app.loaded_limit = app.limit.? or_else int(tune[.Commits])
+	app.repo = repo_load(app.rules[:], app.loaded_limit)
 	app.entries = filter_entries(app.repo.refs)
 	app.tabs = filter_tabs(app.entries)
 	app.tab = clamp(app.tab, 0, max(len(app.tabs) - 1, 0))
@@ -442,7 +489,7 @@ load :: proc(app: ^App) {
 		tab := app.tabs[app.tab]
 		app.entry_cursor = clamp(app.entry_cursor, tab.first, tab.first + tab.count - 1)
 	}
-	if len(app.repo.commits) == app.limit do app.message = fmt.aprintf("showing the newest %d commits (-n for more)", app.limit)
+	if len(app.repo.commits) == app.loaded_limit do app.message = fmt.aprintf("showing the newest %d commits (more: o, or -n)", app.loaded_limit)
 	layout(app, keep)
 }
 
@@ -457,7 +504,8 @@ layout :: proc(app: ^App, keep: string) {
 
 main :: proc() {
 	app := new(App)
-	app.limit, app.flags, app.date, app.author = 20000, {.Hash}, .Smart, .Both
+	app.flags, app.date, app.author = {.Hash}, .Smart, .Both
+	tune_reset()
 	app.widths = {.Hash_Width = 8, .Names_Width = 16}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)
@@ -480,7 +528,7 @@ main :: proc() {
 		case "--date-order": app.sort = .Chronological
 		case "-n":
 			i += 1
-			if i < len(os.args) do app.limit = strconv.parse_int(os.args[i]) or_else app.limit
+			if i < len(os.args) do if n, ok := strconv.parse_int(os.args[i]); ok do app.limit = n
 		case:
 			fmt.print(USAGE)
 			os.exit(0 if os.args[i] == "--help" else 2)
