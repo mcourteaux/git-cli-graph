@@ -14,6 +14,7 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
   -n <count>     load at most this many commits (default 20000)
   --unicode      draw the graph with box drawing characters
   --kitty        draw the graph with the kitty graphics protocol
+  --sixel        draw the graph with sixel graphics
   --print        write the whole graph to standard output and exit
   --offline      only use cached user names and pictures of authors, look nothing up
   --date-order   start sorted by date instead of clustered per branch
@@ -52,6 +53,12 @@ date_names := [Date_Mode]string {
 Backend :: enum {
 	Unicode,
 	Kitty,
+	Sixel,
+}
+backend_names := [Backend]string {
+	.Unicode = "unicode",
+	.Kitty   = "kitty",
+	.Sixel   = "sixel",
 }
 
 App :: struct {
@@ -72,6 +79,7 @@ App :: struct {
 	dragging:                     Maybe(Width),
 	drag_from, drag_width:        int, // where the drag started, and the width at that time
 	backend:                      Backend,
+	backends:                     bit_set[Backend], // what this terminal can do; `m` goes round them
 	cursor, top:                  int,
 	popup:                        bool,
 	overview:                     []string, // lines of the overview of a commit while it is open
@@ -84,6 +92,7 @@ App :: struct {
 	rows, cols, cell_w, cell_h:   int,
 	bg:                           Maybe(Color),
 	images:                       map[u64]u32, // what a row looks like -> its image in the terminal
+	sixels:                       map[u64]string, // the same for sixel: -> the image itself, encoded
 	out:                          strings.Builder,
 	quit:                         bool,
 }
@@ -288,7 +297,7 @@ cycle_date :: proc(app: ^App, _: int) {
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
 sort_state :: proc(app: ^App, _: int) -> (string, bool) {return sort_names[app.sort], true}
-backend_state :: proc(app: ^App, _: int) -> (string, bool) {return "kitty" if app.backend == .Kitty else "unicode", true}
+backend_state :: proc(app: ^App, _: int) -> (string, bool) {return backend_names[app.backend], true}
 
 toggle_sort :: proc(app: ^App, _: int) {
 	app.sort = Sort((int(app.sort) + 1) % len(Sort))
@@ -297,11 +306,15 @@ toggle_sort :: proc(app: ^App, _: int) {
 }
 
 toggle_backend :: proc(app: ^App, _: int) {
-	if app.backend == .Kitty {
-		app.backend = .Unicode
-		os.write_string(os.stdout, KITTY_UNPLACE) // nothing else takes the pictures off the screen
-	} else if app.cell_w > 0 do app.backend = .Kitty
-	else do app.message = "this terminal does not report its size in pixels"
+	if app.backends == {.Unicode} {
+		app.message = "this terminal draws no pictures, or does not report its size in pixels"
+		return
+	}
+	for {
+		app.backend = Backend((int(app.backend) + 1) % len(Backend))
+		if app.backend in app.backends do break
+	}
+	os.write_string(os.stdout, KITTY_UNPLACE) // nothing else takes kitty's pictures off the screen
 }
 
 to_head :: proc(app: ^App, _: int) {
@@ -402,6 +415,7 @@ main :: proc() {
 	app.widths = {.Hash_Width = 8, .Names_Width = 16}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)
+	app.sixels = make(map[u64]string)
 	printing, offline := !os.is_tty(os.stdout), false
 	chosen: Maybe(Backend)
 	settings_load(app)
@@ -410,6 +424,7 @@ main :: proc() {
 		switch os.args[i] {
 		case "--unicode": chosen = Backend.Unicode
 		case "--kitty":   chosen = Backend.Kitty
+		case "--sixel":   chosen = Backend.Sixel
 		case "--print":   printing = true
 		case "--install", "--uninstall":
 			os.exit(0 if install(os.args[i] == "--uninstall") else 1)
@@ -444,12 +459,18 @@ main :: proc() {
 
 	term_enter()
 	defer term_leave()
-	base, graphics := term_ask()
+	base, graphics, sixel := term_ask()
 	app.bg = base.? or_else Color{}
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
-	// Pictures where the terminal says it can draw them, unless told otherwise.
-	app.backend = chosen.? or_else (.Kitty if graphics else .Unicode)
-	if app.cell_w == 0 do app.backend = .Unicode
+	// Pictures where the terminal says it can draw them (kitty's way if it has the choice),
+	// unless told otherwise. Without the size of a cell in pixels there is nothing to draw.
+	app.backends = {.Unicode}
+	if graphics do app.backends += {.Kitty}
+	if sixel do app.backends += {.Sixel}
+	if forced, is_forced := chosen.?; is_forced do app.backends += {forced}
+	if app.cell_w == 0 do app.backends = {.Unicode}
+	app.backend = chosen.? or_else (.Kitty if graphics else .Sixel if sixel else .Unicode)
+	if !(app.backend in app.backends) do app.backend = .Unicode
 	load(app)
 
 	// Draws when something changed: a key, the size of the terminal, or somebody was looked up.
@@ -458,8 +479,9 @@ main :: proc() {
 	for !app.quit {
 		rows, cols, cell_w, cell_h := term_size()
 		if cell_w != app.cell_w || cell_h != app.cell_h {
-			os.write_string(os.stdout, KITTY_FORGET) // images are made for one cell size
-			clear(&app.images)
+			strings.builder_reset(&app.out)
+			forget_images(app, &app.out)
+			os.write(os.stdout, app.out.buf[:])
 		}
 		dirty |= rows != app.rows || cols != app.cols || cell_w != app.cell_w || cell_h != app.cell_h
 		app.rows, app.cols, app.cell_w, app.cell_h = rows, cols, cell_w, cell_h

@@ -48,7 +48,7 @@ link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
 
 // Two cells for a person, linked to where they are online: their picture, round, where pictures
 // can be drawn and there is one, else the icon of the forge.
-draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: int) {
+draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: int, behind: Color) {
 	person := person_behind(&app.repo, a)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
@@ -56,23 +56,46 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: i
 	// A picture would show through a popup, so the ones below a popup are left out.
 	x, c := app.cols - room^ + 1, app.cover
 	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right
-	picture := app.backend == .Kitty && person.pixels != nil && !covered && room^ >= PERSON_WIDTH
+	picture := app.backend != .Unicode && person.pixels != nil && !covered && room^ >= PERSON_WIDTH
 	link(sb, room, url, "" if picture else icon, PERSON_WIDTH)
-	if picture do draw_picture(app, sb, person)
+	if picture do draw_picture(app, sb, person, behind)
+}
+
+// Shows an image on the `cells` cells before the cursor, which were just written: to kitty
+// the order does not matter, but where an image lives in its cells (WezTerm, sixel), writing
+// over them afterwards wipes it out. `key` tells images apart; `pixels` may be nil if
+// `image_known`. `behind` is the colour of those cells.
+image_known :: proc(app: ^App, key: u64, behind: Color) -> bool {
+	return sixel_key(key, behind) in app.sixels if app.backend == .Sixel else key in app.images
+}
+sixel_key :: proc(key: u64, behind: Color) -> u64 {
+	return key ~ (u64(behind.r) << 16 | u64(behind.g) << 8 | u64(behind.b)) * 0x9e3779b97f4a7c15
+}
+image_show :: proc(app: ^App, sb: ^strings.Builder, key: u64, pixels: []u8, w, h, cells, z: int, behind: Color) {
+	fmt.sbprintf(sb, "\e[%dD", cells)
+	if app.backend == .Sixel {
+		// A sixel image is blended onto what is behind it, so it is a different image per colour.
+		blended := sixel_key(key, behind)
+		if !(blended in app.sixels) do app.sixels[blended] = sixel_encode(pixels, w, h, behind, app.sixels.allocator)
+		strings.write_string(sb, "\e7") // the image moves the cursor: remember where it was
+		strings.write_string(sb, app.sixels[blended])
+		strings.write_string(sb, "\e8")
+	} else {
+		kitty_show(sb, &app.images, key, pixels, w, h, z)
+	}
+	fmt.sbprintf(sb, "\e[%dC", cells)
 }
 
 // Puts the picture of a person on the PERSON_WIDTH cells before the cursor, which were just
 // written (see `draw_commit` for why in that order), if there is one and pictures can be drawn.
-draw_picture :: proc(app: ^App, sb: ^strings.Builder, person: Person) {
-	if app.backend != .Kitty || person.pixels == nil do return
-	fmt.sbprintf(sb, "\e[%dD", PERSON_WIDTH)
-	defer fmt.sbprintf(sb, "\e[%dC", PERSON_WIDTH)
-	// A picture is known to the terminal by where its pixels are: they never move.
+draw_picture :: proc(app: ^App, sb: ^strings.Builder, person: Person, behind: Color) {
+	if app.backend == .Unicode || person.pixels == nil do return
+	// A picture is known by where its pixels are: they never move.
 	key := u64(uintptr(raw_data(person.pixels))) ~ 0x9e3779b97f4a7c15
 	w, h := PERSON_WIDTH * app.cell_w, app.cell_h
 	pixels: []u8
-	if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
-	kitty_show(sb, &app.images, key, pixels, w, h, PICTURE_Z)
+	if !image_known(app, key, behind) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
+	image_show(app, sb, key, pixels, w, h, PERSON_WIDTH, PICTURE_Z, behind)
 }
 
 // One commit: its piece of the graph in `graph_cells` cells, then the text on a background in a
@@ -84,14 +107,14 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	line := app.graph.tracks[c.line]
 
 	room := graph_cells
-	if app.backend == .Kitty {
-		// The cells first and the image on top of them: to kitty the order does not matter, but
-		// where an image lives in its cells (WezTerm), writing over them afterwards wipes it out.
+	if app.backend != .Unicode {
 		if graph_cells > 0 {
 			put(sb, &room, "", room)
-			fmt.sbprintf(sb, "\e[%dD", graph_cells)
-			kitty_row(sb, &app.images, shape, app.cell_w, app.cell_h)
-			fmt.sbprintf(sb, "\e[%dC", graph_cells)
+			key, behind := row_key(shape), app.bg.? or_else Color{}
+			w, h := int(f32(len(shape.lanes) * app.cell_w) * LANE_PITCH + 0.5), app.cell_h
+			pixels: []u8
+			if !image_known(app, key, behind) do pixels = rasterize(row_strokes(shape, f32(app.cell_w), f32(app.cell_h)), w, h)
+			image_show(app, sb, key, pixels, w, h, graph_cells, GRAPH_Z, behind)
 		}
 	} else {
 		for cell in unicode_cells(shape) {
@@ -105,8 +128,9 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 
 	room = app.cols - graph_cells
 	row_bg := "\e[49m"
+	tint: Color
 	if base, tinted := app.bg.?; tinted {
-		tint := blend(line.color, base, 0.42 if selected else 0.14)
+		tint = blend(line.color, base, 0.42 if selected else 0.14)
 		row_bg = fmt.tprintf("\e[48;2;%d;%d;%dm", tint.r, tint.g, tint.b)
 	}
 	strings.write_string(sb, row_bg)
@@ -131,7 +155,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	}
 	if .Author in app.flags {
 		for slot in 0 ..< people {
-			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot], row - app.top + 1)
+			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot], row - app.top + 1, tint)
 			else do put(sb, &room, "", PERSON_WIDTH)
 		}
 		names := min(app.widths[.Names_Width] + int(people > 0), room)
@@ -335,9 +359,9 @@ draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
 			if !strings.has_prefix(strings.trim_left_space(text), label) || open < 0 || close < open do continue
 			name := strings.index(text, label) + len(label)
 			put(sb, &room, text[:name])
-			if app.backend == .Kitty && room >= PERSON_WIDTH + 1 {
+			if app.backend != .Unicode && room >= PERSON_WIDTH + 1 {
 				put(sb, &room, "", PERSON_WIDTH)
-				draw_picture(app, sb, person_behind(&app.repo, {strings.trim_space(text[name:open]), text[open + 1:close]}))
+				draw_picture(app, sb, person_behind(&app.repo, {strings.trim_space(text[name:open]), text[open + 1:close]}), POPUP_BG)
 				put(sb, &room, " ")
 			}
 			text, bar = text[name:], -1
@@ -433,6 +457,14 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	}
 }
 
+// Drops every image that was made, here and in the terminal: they are made for one cell size.
+forget_images :: proc(app: ^App, sb: ^strings.Builder) {
+	strings.write_string(sb, KITTY_FORGET)
+	clear(&app.images)
+	for _, encoded in app.sixels do delete(encoded, app.sixels.allocator)
+	clear(&app.sixels)
+}
+
 // How many people of a commit get a place: none when there is neither a picture nor a link to show.
 people_shown :: proc(app: ^App, row: int) -> int {
 	if app.backend == .Unicode && app.repo.forge == nil do return 0
@@ -443,10 +475,7 @@ draw :: proc(app: ^App) {
 	sb := &app.out
 	strings.builder_reset(sb)
 	strings.write_string(sb, "\e[?2026h") // one atomic screen update
-	if len(app.images) > MAX_IMAGES {
-		strings.write_string(sb, KITTY_FORGET)
-		clear(&app.images)
-	}
+	if len(app.images) > MAX_IMAGES || len(app.sixels) > MAX_IMAGES do forget_images(app, sb)
 	if app.backend == .Kitty do kitty_frame(sb)
 
 	body := app.rows - 1

@@ -195,17 +195,11 @@ kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels:
 	fmt.sbprintf(sb, "\e_Ga=p,i=%d,p=%d,C=1,z=%d,q=2\e\\", id, placements, z)
 }
 
-// The image of a row of the graph.
-kitty_row :: proc(sb: ^strings.Builder, images: ^map[u64]u32, s: Row_Shape, cell_w, cell_h: int) {
+// What tells the image of one row of the graph from that of another.
+row_key :: proc(s: Row_Shape) -> u64 {
 	look := make([dynamic]u8, context.temp_allocator)
 	append(&look, u8(s.node), u8(s.merge), s.color.r, s.color.g, s.color.b)
 	for l in s.lanes do append(&look, u8(l.up), u8(l.down), l.up_color.r, l.up_color.g, l.up_color.b, l.down_color.r, l.down_color.g, l.down_color.b)
 	for t in s.turns do append(&look, u8(t.col), u8(t.down), t.color.r, t.color.g, t.color.b)
-	key := hash.fnv64a(look[:])
-
-	// Only draw what the terminal does not have yet.
-	w, h := int(f32(len(s.lanes) * cell_w) * LANE_PITCH + 0.5), cell_h
-	pixels: []u8
-	if !(key in images) do pixels = rasterize(row_strokes(s, f32(cell_w), f32(cell_h)), w, h)
-	kitty_show(sb, images, key, pixels, w, h, GRAPH_Z)
+	return hash.fnv64a(look[:])
 }

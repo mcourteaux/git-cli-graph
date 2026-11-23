@@ -29,11 +29,14 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 - A line never changes column. Lines that do not overlap share a column, and
   a branch built on top of another's tip continues in the same column in its
   own colour.
-- Two ways to draw the graph, `m` switches: the kitty graphics protocol (one
-  cell per column, real curves) and box drawing characters (two cells per
-  column, works anywhere). The program asks the terminal whether it draws
-  kitty graphics and starts with them if so: kitty and WezTerm are tested,
-  other terminals that answer yes (Ghostty, Konsole) should work too.
+- Three ways to draw the graph, `m` goes round the ones the terminal has:
+  the kitty graphics protocol and sixel (one cell per column, real curves,
+  pictures of authors) and box drawing characters (two cells per column,
+  works anywhere). The program asks the terminal what it can do and prefers
+  kitty graphics, then sixel. kitty and WezTerm are tested; other terminals
+  that answer yes (Ghostty, Konsole, foot, xterm) should work too. Sixel has
+  to send every picture again with every frame, some ten times the data of
+  kitty graphics: fine locally, noticeable over a slow connection.
 - Ref labels as pills in the colour of their branch (the rounded ends are
   Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The
   remote branch `origin/main` is shown as `origin:main`, the remote part bold
@@ -138,6 +141,7 @@ them again, the last matching line wins. Patterns are tried against both
 |---|---|
 | `src/graph.odin` | lines, row order, columns; box drawing cells |
 | `src/kitty.odin` | rasteriser and kitty graphics protocol |
+| `src/sixel.odin` | the same pictures encoded as sixel |
 | `src/git.odin` | reading refs and commits; forge table |
 | `src/filter.odin` | filter rules and the ref tree |
 | `src/people.odin` | user names and pictures of authors, looked up in the background |

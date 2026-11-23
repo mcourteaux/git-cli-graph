@@ -135,7 +135,7 @@ ASK_BACKGROUND :: "\e]11;?\e\\"
 ASK_GRAPHICS   :: "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\" // "would you take this one pixel?"
 ASK_KIND       :: "\e[c"
 
-term_ask :: proc() -> (bg: Maybe(Color), graphics: bool) {
+term_ask :: proc() -> (bg: Maybe(Color), graphics, sixel: bool) {
 	os.write_string(os.stdout, ASK_BACKGROUND + ASK_GRAPHICS + ASK_KIND)
 	for !strings.contains(string(pending[:]), "\e[?") || pending[len(pending) - 1] != 'c' {
 		if !receive(300) do break
@@ -143,6 +143,10 @@ term_ask :: proc() -> (bg: Maybe(Color), graphics: bool) {
 	reply := string(pending[:])
 	defer clear(&pending)
 	graphics = strings.contains(reply, "_Gi=31;OK")
+	// "\e[?62;4;22c": the kind of terminal, and then what it can do. 4 is sixel.
+	if kind := strings.last_index(reply, "\e[?"); kind >= 0 {
+		for feature in strings.split(strings.trim_suffix(reply[kind + 3:], "c"), ";", context.temp_allocator)[1:] do sixel ||= feature == "4"
+	}
 
 	at := strings.index(reply, "rgb:")
 	if at < 0 do return
@@ -153,7 +157,7 @@ term_ask :: proc() -> (bg: Maybe(Color), graphics: bool) {
 		value, _ := strconv.parse_uint(ch[:min(2, len(ch))], 16)
 		color[i] = u8(value)
 	}
-	return color, graphics
+	return color, graphics, sixel
 }
 
 // Hands the terminal to another program for a while.
