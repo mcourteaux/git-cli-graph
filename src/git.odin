@@ -56,12 +56,33 @@ Repo :: struct {
 	host, project: string,
 }
 
+// Runs a program and returns what it wrote; -1 when it could not be run. This sleeps until
+// there is output, where `os.process_exec` keeps a processor busy asking for it.
+capture :: proc(command: []string, allocator := context.allocator) -> (out: []byte, exit_code: int) {
+	read_end, write_end, no_pipe := os.pipe()
+	if no_pipe != nil do return nil, -1
+	process, failed := os.process_start({command = command, stdout = write_end})
+	os.close(write_end)
+	defer os.close(read_end)
+	if failed != nil do return nil, -1
+
+	output := make([dynamic]byte, allocator)
+	chunk: [1 << 16]byte
+	for {
+		n, err := os.read(read_end, chunk[:])
+		append(&output, ..chunk[:max(n, 0)])
+		if n <= 0 || err != nil do break
+	}
+	state, _ := os.process_wait(process)
+	return output[:], state.exit_code
+}
+
 git :: proc(args: ..string) -> (out: string, ok: bool) {
 	command := make([dynamic]string, context.temp_allocator)
 	append(&command, "git")
 	append(&command, ..args)
-	state, stdout, _, err := os.process_exec({command = command[:]}, context.allocator)
-	return strings.trim_right_space(string(stdout)), err == nil && state.exit_code == 0
+	stdout, exit_code := capture(command[:])
+	return strings.trim_right_space(string(stdout)), exit_code == 0
 }
 
 repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {

@@ -155,8 +155,7 @@ curl :: proc(args: ..string) -> (out: []byte, exit_code: int) {
 	curl_base := CURL
 	append(&command, ..curl_base[:])
 	append(&command, ..args)
-	process, stdout, _, err := os.process_exec({command = command[:]}, context.temp_allocator)
-	return stdout, process.exit_code if err == nil else -1
+	return capture(command[:], context.temp_allocator)
 }
 
 @(private = "file")

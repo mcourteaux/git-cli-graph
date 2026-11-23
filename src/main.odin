@@ -322,11 +322,10 @@ main :: proc() {
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
 	if app.cell_w == 0 do app.backend = .Unicode
 	load(app)
-	people_start(&app.repo, offline)
 
 	// Draws when something changed: a key, the size of the terminal, or somebody was looked up.
 	// While lookups are under way, look for news more often.
-	dirty, shown := true, 0
+	dirty, shown, looking := true, 0, false
 	for !app.quit {
 		rows, cols, cell_w, cell_h := term_size()
 		if cell_w != app.cell_w || cell_h != app.cell_h {
@@ -340,6 +339,12 @@ main :: proc() {
 		shown = found
 		if dirty do draw(app)
 		dirty = false
+		if !looking {
+			// Only once the first screen is out: being there quickly comes before faces.
+			people_start(&app.repo, offline)
+			looking, dirty = true, true
+			continue
+		}
 		free_all(context.temp_allocator)
 
 		busy, found = people_progress() // drawing may just have asked for people, and they may be there already
