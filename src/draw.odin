@@ -145,7 +145,9 @@ draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, 
 	// Inverse: the colour of the pill is the foreground, the colour of its text the background.
 	strings.write_string(sb, "\e[7m")
 	bg(sb, REMOTE_TEXT)
+	strings.write_string(sb, BOLD)
 	put(sb, room, remote)
+	strings.write_string(sb, "\e[22m")
 	strings.write_string(sb, row)
 	put(sb, room, mark)
 	put(sb, room, name)
