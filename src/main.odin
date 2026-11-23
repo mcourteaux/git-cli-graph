@@ -26,7 +26,6 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
 
 Flag :: enum {
 	Hash,
-	Author,
 	Main_Lane, // nothing shares the columns of main/master and dev
 	Changes, // the column of files touched and lines added and deleted
 	Plain_Lines, // the unicode graph in box drawing characters only, for fonts without branch glyphs
@@ -39,6 +38,20 @@ Width :: enum {
 width_limits := [Width][2]int {
 	.Hash_Width  = {4, 40},
 	.Names_Width = {4, 60},
+}
+
+// What is shown of the people behind a commit.
+Author_Mode :: enum {
+	Off,
+	Both, // pictures (or icons) and names
+	Names,
+	Icons,
+}
+author_names := [Author_Mode]string {
+	.Off   = "off",
+	.Both  = "all",
+	.Names = "names",
+	.Icons = "icons",
 }
 
 Date_Mode :: enum {
@@ -78,6 +91,7 @@ App :: struct {
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
 	date:                         Date_Mode,
+	author:                       Author_Mode,
 	widths:                       [Width]int,
 	edges:                        [Width]int, // the screen column right behind each, 0 when not shown
 	dragging:                     Maybe(Width),
@@ -123,7 +137,7 @@ main_keys := [?]Binding {
 	{RELEASE, "", "", drop, 0, nil},
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
-	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
+	{"a", "a", "Author", cycle_author, 0, author_state},
 	{"d", "d", "Date", cycle_date, 0, date_state},
 	{"x", "x", "Changes", toggle_flag, int(Flag.Changes), flag_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
@@ -257,7 +271,7 @@ toggle_flag :: proc(app: ^App, flag: int) {
 	if Flag(flag) == .Main_Lane do layout(app, selected(app))
 }
 
-// The flags that are on, by name, one per line, "name width" for the columns, "Date mode" and "Sort mode".
+// The flags that are on, by name, one per line, "name width" for the columns, "Date mode", "Sort mode" and "Author mode".
 SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config (Windows: %APPDATA%)
 
 // Where files of the user's go: $<xdg> if set, else <under_home> in the home directory, or on
@@ -286,6 +300,8 @@ settings_load :: proc(app: ^App) {
 			if flag, ok := reflect.enum_from_name(Flag, f[0]); ok do app.flags += {flag}
 		} else if len(f) == 2 && f[0] == "Date" {
 			app.date = reflect.enum_from_name(Date_Mode, f[1]) or_else app.date
+		} else if len(f) == 2 && f[0] == "Author" {
+			app.author = reflect.enum_from_name(Author_Mode, f[1]) or_else app.author
 		} else if len(f) == 2 && f[0] == "Sort" {
 			app.sort = reflect.enum_from_name(Sort, f[1]) or_else app.sort
 		} else if len(f) == 2 {
@@ -303,7 +319,13 @@ settings_save :: proc(app: ^App) {
 	for width, w in app.widths do fmt.sbprintln(&sb, w, width)
 	fmt.sbprintln(&sb, "Date", app.date)
 	fmt.sbprintln(&sb, "Sort", app.sort)
+	fmt.sbprintln(&sb, "Author", app.author)
 	_ = os.write_entire_file(path, sb.buf[:])
+}
+author_state :: proc(app: ^App, _: int) -> (string, bool) {return author_names[app.author], app.author != .Off}
+cycle_author :: proc(app: ^App, _: int) {
+	app.author = Author_Mode((int(app.author) + 1) % len(Author_Mode))
+	settings_save(app)
 }
 date_state :: proc(app: ^App, _: int) -> (string, bool) {return date_names[app.date], app.date != .Off}
 cycle_date :: proc(app: ^App, _: int) {
@@ -435,7 +457,7 @@ layout :: proc(app: ^App, keep: string) {
 
 main :: proc() {
 	app := new(App)
-	app.limit, app.flags, app.date = 20000, {.Hash, .Author}, .Smart
+	app.limit, app.flags, app.date, app.author = 20000, {.Hash}, .Smart, .Both
 	app.widths = {.Hash_Width = 8, .Names_Width = 16}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)

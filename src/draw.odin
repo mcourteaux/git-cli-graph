@@ -163,14 +163,16 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		}
 		strings.write_string(sb, PLAIN)
 	}
-	if .Author in app.flags {
+	if app.author == .Both || app.author == .Icons {
 		for slot in 0 ..< people {
 			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot], row - app.top + 1, tint)
 			else do put(sb, &room, "", PERSON_WIDTH)
 		}
-		names := min(app.widths[.Names_Width] + int(people > 0), room)
+		if people > 0 do put(sb, &room, " ")
+	}
+	if app.author == .Both || app.author == .Names {
+		names := min(app.widths[.Names_Width], room)
 		room -= names
-		if people > 0 do put(sb, &names, " ")
 		for a, i in c.authors {
 			if i > 0 do put(sb, &names, ", ")
 			put(sb, &names, a.name)

@@ -103,6 +103,8 @@ directory to look everybody up afresh.
 - `x` adds a column of what each commit changed: files touched, lines added
   and lines deleted (for a merge: what it brought in). git works that out in
   the background, for the commits in view.
+- `a` cycles the author column: off, pictures and names, names only, or
+  pictures only.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their
