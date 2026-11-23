@@ -164,9 +164,10 @@ draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
 			put(sb, &room, ":")
 			put(sb, &room, text)
 		}
-		put(sb, &room, " ")
+		strings.write_string(sb, RESET)
+		put(sb, &room, " ") // a gap without colour keeps the items apart
 	}
-	strings.write_string(sb, RESET + " ")
+	strings.write_string(sb, RESET)
 	put(sb, &room, app.message, room - 1)
 	strings.write_string(sb, CLEAR_EOL)
 }
