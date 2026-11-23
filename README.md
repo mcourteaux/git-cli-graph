@@ -44,7 +44,8 @@ is not a terminal (or with `--print`) the whole graph is written out once.
   Konsole, foot, xterm) should work too. Sixel and inline images have to
   send every picture again with every frame, five to ten times the data of
   kitty graphics: fine locally, noticeable over a slow connection.
-- The box drawing graph comes in two styles, `n` switches. By default it
+- The box drawing graph comes in two styles, chosen in the settings (`o`)
+  while the graph is drawn that way. By default it
   uses the branch drawing glyphs of Nerd Fonts (U+F5D0 and on; kitty and
   WezTerm draw them themselves, elsewhere the font has to have them): the
   line runs through every commit, and bends flow into the line they join.

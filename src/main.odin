@@ -147,7 +147,6 @@ main_keys := [?]Binding {
 	{"a", "a", "Author", cycle_author, 0, author_state},
 	{"d", "d", "Date", cycle_date, 0, date_state},
 	{"x", "x", "Changes", toggle_flag, int(Flag.Changes), flag_state},
-	{"n", "n", "Plain lines", toggle_flag, int(Flag.Plain_Lines), flag_state},
 	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
 	{"e", "e", "Edit", edit_filter, 0, nil},
@@ -230,11 +229,17 @@ toggle_settings :: proc(app: ^App, _: int) {
 
 // Moves the selected setting a step down or up, or with 0 back to its usual value.
 adjust :: proc(app: ^App, direction: int) {
-	if app.settings_cursor == 0 {
+	row := settings_rows(app)[app.settings_cursor]
+	switch row {
+	case ROW_BACKEND:
 		cycle_backend(app, direction)
 		return
+	case ROW_LINES:
+		if direction == 0 do app.flags -= {.Plain_Lines} // the usual: branch glyphs
+		else do app.flags ~= {.Plain_Lines}
+		return
 	}
-	t := Tune(app.settings_cursor - 1) // the first row is how the graph is drawn
+	t := Tune(row)
 	info := tunes[t]
 	tune[t] = clamp(tune[t] + f32(direction) * info.step, info.low, info.high) if direction != 0 else info.usual
 	if info.pictures {
@@ -258,7 +263,7 @@ toggle_overview :: proc(app: ^App, _: int) {
 
 move :: proc(app: ^App, by: int) {
 	if app.settings {
-		app.settings_cursor = clamp(app.settings_cursor + by, 0, len(Tune))
+		app.settings_cursor = clamp(app.settings_cursor + by, 0, len(settings_rows(app)) - 1)
 		return
 	}
 	if app.overview != nil {
