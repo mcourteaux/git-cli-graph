@@ -51,6 +51,11 @@ or 30 a minute and 5000 an hour with a token in `GH_TOKEN` or `GITHUB_TOKEN`
 (for instance `GH_TOKEN=$(gh auth token)`). `--offline` uses the cache only. Delete the cache
 directory to look everybody up afresh.
 
+- `l` reserves the first column for `main`/`master`: a branch that continues
+  on top of it then first moves out to a lane of its own. This and the
+  hash, author and date toggles are remembered in
+  `~/.config/git-kitty-graph/settings`.
+
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
 page up/down, home/end, the mouse wheel).
 

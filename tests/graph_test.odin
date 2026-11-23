@@ -6,7 +6,7 @@ import "core:testing"
 
 // A history is written newest first, one "name parent parent..." per commit; `tips` names the
 // commits that carry a branch as "commit=branch", in priority order.
-render :: proc(history: []string, tips: []string, sort: gkg.Sort) -> string {
+render :: proc(history: []string, tips: []string, sort: gkg.Sort, reserve: bool) -> string {
 	context.allocator = context.temp_allocator
 	index: map[string]int
 	for h, i in history do index[strings.fields(h)[0]] = i
@@ -23,7 +23,7 @@ render :: proc(history: []string, tips: []string, sort: gkg.Sort) -> string {
 		append(&branch_tips, gkg.Tip{index[parts[0]], parts[1]})
 	}
 
-	g := gkg.graph_build(commits, branch_tips[:], sort)
+	g := gkg.graph_build(commits, branch_tips[:], sort, reserve)
 	sb: strings.Builder
 	for c, row in g.order {
 		strings.write_byte(&sb, '\n')
@@ -39,6 +39,7 @@ Case :: struct {
 	history: []string,
 	tips:    []string,
 	sort:    gkg.Sort,
+	reserve: bool,
 	graph:   string,
 }
 
@@ -48,6 +49,7 @@ cases := []Case {
 		{"m5 m4", "f3 f2", "m4 m3 g2", "f2 f1 m3", "m3 m2", "g2 g1", "f1 m1", "g1 m2", "m2 m1", "m1"},
 		{"m5=main", "f3=feat"},
 		.Cluster,
+		false,
 		`
 ● m5
 ○─╮ m4
@@ -66,6 +68,7 @@ cases := []Case {
 		{"m5 m4", "f3 f2", "m4 m3 g2", "f2 f1 m3", "m3 m2", "g2 g1", "f1 m1", "g1 m2", "m2 m1", "m1"},
 		{"m5=main", "f3=feat"},
 		.Chronological,
+		false,
 		`
 ● m5
 │ ● f3
@@ -84,6 +87,7 @@ cases := []Case {
 		{"d5 d4", "r2 r1 d4", "d4 d3", "d3 d2", "r1 m0 d2", "d2 d1", "d1 m0", "m0"},
 		{"r2=main", "d5=dev"},
 		.Cluster,
+		false,
 		`
   ● d5
 ○─┤ r2
@@ -100,6 +104,7 @@ cases := []Case {
 		{"b2 b1", "b1 a1", "a1 m2", "m2 m1", "m1"},
 		{"m1=main", "m2=main", "a1=a", "b2=b"},
 		.Cluster,
+		false,
 		`
 ● b2
 ● b1
@@ -109,10 +114,25 @@ cases := []Case {
 `,
 	},
 	{
+		"with the first column reserved for main, what sits on top of it moves to its own lane",
+		{"b2 b1", "b1 a1", "a1 m2", "m2 m1", "m1"},
+		{"m1=main", "m2=main", "a1=a", "b2=b"},
+		.Cluster,
+		true,
+		`
+  ● b2
+  ● b1
+  ● a1
+●─╯ m2
+● m1
+`,
+	},
+	{
 		"criss-cross merges: the edge that cannot drop into a line gets a column of its own",
 		{"a3 a2 b2", "b3 b2 a2", "a2 a1", "b2 b1", "b1 a1", "a1"},
 		{"a3=main", "b3=other"},
 		.Cluster,
+		false,
 		`
 ○─╮ a3
 ├─┼─○ b3
@@ -126,7 +146,7 @@ cases := []Case {
 
 @(test)
 graphs :: proc(t: ^testing.T) {
-	for c in cases do testing.expectf(t, render(c.history, c.tips, c.sort) == c.graph, "%s\nwant:%s\ngot:%s", c.about, c.graph, render(c.history, c.tips, c.sort))
+	for c in cases do testing.expectf(t, render(c.history, c.tips, c.sort, c.reserve) == c.graph, "%s\nwant:%s\ngot:%s", c.about, c.graph, render(c.history, c.tips, c.sort, c.reserve))
 }
 
 @(test)

@@ -52,10 +52,11 @@ Graph :: struct {
 	lines:   int,
 	columns: [dynamic][dynamic]int, // per column its tracks, sorted by start
 	links:   [dynamic]Link, // sorted by row
+	reserve: bool, // the first column belongs to main/master alone
 }
 
-graph_build :: proc(commits: []Commit, tips: []Tip, sort: Sort) -> (g: Graph) {
-	g.commits = commits
+graph_build :: proc(commits: []Commit, tips: []Tip, sort: Sort, reserve_main := false) -> (g: Graph) {
+	g.commits, g.reserve = commits, reserve_main
 	for &c in commits do c.line, c.above, c.below = -1, -1, -1
 	for t in tips do claim(&g, t.commit, t.name)
 	for _, i in commits do claim(&g, i, "") // what is left are branches that were merged and deleted
@@ -198,7 +199,8 @@ connect :: proc(g: ^Graph) {
 }
 
 // First fit: the fixed branches choose first, then everything from top to bottom, each taking
-// the leftmost column that is free for its whole length.
+// the leftmost column that is free for its whole length. With `reserve`, the first column is
+// kept for main/master: what continues on top of it then first moves out to a lane of its own.
 assign_columns :: proc(g: ^Graph) {
 	Key :: struct {
 		rank, start, track: int,
@@ -207,10 +209,13 @@ assign_columns :: proc(g: ^Graph) {
 	for t, i in g.tracks do keys[i] = {t.rank, t.start, i}
 	slice.sort_by(keys, proc(a, b: Key) -> bool {return a.rank < b.rank || a.rank == b.rank && a.start < b.start})
 
+	main_rank := fixed_branches[0].rank
+	leftmost := 0
 	for k in keys {
 		t := &g.tracks[k.track]
-		place: for col := 0;; col += 1 {
-			if col == len(g.columns) do append(&g.columns, make([dynamic]int))
+		if g.reserve && k.rank != main_rank && keys[0].rank == main_rank do leftmost = 1
+		place: for col := leftmost;; col += 1 {
+			for col >= len(g.columns) do append(&g.columns, make([dynamic]int))
 			ids := &g.columns[col]
 			end := t.end
 			// A line may sit directly on top of the commit it forked from...

@@ -4,6 +4,7 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:mem/virtual"
 import "core:os"
+import "core:reflect"
 import "core:strconv"
 import "core:strings"
 
@@ -23,6 +24,7 @@ Flag :: enum {
 	Hash,
 	Author,
 	Date,
+	Main_Lane, // nothing shares the column of main/master
 }
 Backend :: enum {
 	Unicode,
@@ -72,6 +74,7 @@ main_keys := [?]Binding {
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
 	{"d", "d", "Date", toggle_flag, int(Flag.Date), flag_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
+	{"l", "l", "Main lane", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
 	{"e", "e", "Edit", edit_filter, 0, nil},
 	{"y", "y", "Copy hash", copy, 0, nil},
@@ -112,7 +115,38 @@ switch_tab :: proc(app: ^App, by: int) {
 	app.entry_cursor, app.entry_top = app.tabs[app.tab].first, app.tabs[app.tab].first
 }
 toggle_popup :: proc(app: ^App, _: int) {app.popup = !app.popup}
-toggle_flag :: proc(app: ^App, flag: int) {app.flags ~= {Flag(flag)}}
+toggle_flag :: proc(app: ^App, flag: int) {
+	app.flags ~= {Flag(flag)}
+	settings_save(app)
+	if Flag(flag) == .Main_Lane do layout(app, selected(app))
+}
+
+// The flags that are on, by name, one per line.
+SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config
+
+settings_path :: proc() -> string {
+	base := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
+	if base == "" do base = strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
+	return strings.concatenate({base, "/", SETTINGS_FILE}, context.temp_allocator)
+}
+
+settings_load :: proc(app: ^App) {
+	data, err := os.read_entire_file(settings_path(), context.temp_allocator)
+	if err != nil do return
+	app.flags = {}
+	text := string(data)
+	for line in strings.split_lines_iterator(&text) {
+		if flag, ok := reflect.enum_from_name(Flag, strings.trim_space(line)); ok do app.flags += {flag}
+	}
+}
+
+settings_save :: proc(app: ^App) {
+	path := settings_path()
+	os.make_directory_all(path[:strings.last_index_byte(path, '/')])
+	sb := strings.builder_make(context.temp_allocator)
+	for flag in app.flags do fmt.sbprintln(&sb, flag)
+	_ = os.write_entire_file(path, sb.buf[:])
+}
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
 sort_state :: proc(app: ^App, _: int) -> (string, bool) {return "branch" if app.sort == .Cluster else "date", true}
 backend_state :: proc(app: ^App, _: int) -> (string, bool) {return "kitty" if app.backend == .Kitty else "unicode", true}
@@ -206,7 +240,7 @@ load :: proc(app: ^App) {
 
 // Builds the graph, and puts the cursor back on the commit it was on, or else on HEAD.
 layout :: proc(app: ^App, keep: string) {
-	app.graph = graph_build(app.repo.commits, app.repo.tips, app.sort)
+	app.graph = graph_build(app.repo.commits, app.repo.tips, app.sort, .Main_Lane in app.flags)
 	app.cursor = 0
 	if app.repo.head >= 0 do app.cursor = app.repo.commits[app.repo.head].row
 	for c in app.repo.commits do if c.hash == keep do app.cursor = c.row
@@ -220,6 +254,7 @@ main :: proc() {
 	app.images = make(map[u64]u32)
 	printing, offline := !os.is_tty(os.stdout), false
 	if kitty_supported() do app.backend = .Kitty
+	settings_load(app)
 
 	for i := 1; i < len(os.args); i += 1 {
 		switch os.args[i] {
