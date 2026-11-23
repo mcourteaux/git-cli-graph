@@ -47,22 +47,30 @@ forges := [?]Forge {
 	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", {}, "", ""},
 }
 
-// Coding assistants sign what they write with addresses that belong to no account. This is who
-// they are on GitHub, by the end of their address: where their picture comes from.
+// Coding assistants and bots have no ordinary account behind the address they sign with. This
+// is who they are on GitHub, by the end of their address: the account to link to ("" for
+// none) and where their picture is ("" for that of the account). A bot's picture belongs to
+// its app, which only the number of the app leads to; asking by the id in its address gives a
+// generated placeholder.
 Assistant :: struct {
-	address, login: string,
+	address, login, picture: string,
 }
 assistants := [?]Assistant {
-	{"noreply@anthropic.com", "claude"},
-	{"gemini@aistudio.google.com", "google-gemini"},
-	{"cursoragent@cursor.com", "cursoragent"},
-	{"@aider.chat", "Aider-AI"},
-	{"amp@ampcode.com", "ampcode"},
+	{"noreply@anthropic.com", "claude", ""},
+	{"gemini@aistudio.google.com", "google-gemini", ""},
+	{"cursoragent@cursor.com", "cursoragent", ""},
+	{"@aider.chat", "Aider-AI", ""},
+	{"amp@ampcode.com", "ampcode", ""},
+	{"+Copilot@users.noreply.github.com", "copilot", "https://avatars.githubusercontent.com/in/1143301?s=64"},
+	{"+dependabot[bot]@users.noreply.github.com", "", "https://avatars.githubusercontent.com/in/29110?s=64"},
+	{"+github-actions[bot]@users.noreply.github.com", "", "https://avatars.githubusercontent.com/in/15368?s=64"},
+	{"+renovate[bot]@users.noreply.github.com", "", "https://avatars.githubusercontent.com/in/2740?s=64"},
 }
 ASSISTANT_PICTURE :: "https://github.com/%s.png?size=64"
+BOT               :: "[bot]" // how the name of a bot ends
 
-assistant :: proc(email: string) -> (login: string, ok: bool) {
-	for a in assistants do if strings.has_suffix(email, a.address) do return a.login, true
+assistant :: proc(email: string) -> (found: Assistant, ok: bool) {
+	for a in assistants do if strings.has_suffix(email, a.address) do return a, true
 	return
 }
 

@@ -167,7 +167,7 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 
 	login, id, known := noreply_user(f, email)
 	tool, is_tool := assistant(email)
-	if is_tool && f != nil && f.picture != "" do login, known = tool, true // a profile to link to, where it exists
+	if is_tool do login, known = tool.login if f != nil && f.picture != "" else "", true // a profile to link to, where it exists
 	search := false
 	if !known {
 		sync.guard(&state.lock)
@@ -222,7 +222,9 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 	}
 	url := fmt.tprintf(GRAVATAR, sha256(strings.to_lower(strings.trim_space(email), context.temp_allocator)))
 	switch {
-	case is_tool:                                    url = fmt.tprintf(ASSISTANT_PICTURE, tool)
+	case is_tool && tool.picture != "":              url = tool.picture
+	case is_tool:                                    url = fmt.tprintf(ASSISTANT_PICTURE, tool.login)
+	case strings.has_suffix(login, BOT):             url = "" // a bot we do not know: better none than a placeholder
 	case f != nil && f.picture_by_id != "" && id != "": url = forge_url(&fake, f.picture_by_id, "{id}", id)
 	case f != nil && f.picture != "" && login != "":    url = forge_url(&fake, f.picture, "{user}", login)
 	}
@@ -231,21 +233,24 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 	// kept by where they come from, so people that turn out to be the same share one.
 	path := strings.concatenate({state.dir, "/pictures/", sha256(url)}, context.temp_allocator)
 	data, missing := os.read_entire_file(path, context.temp_allocator)
-	if missing != nil && !state.offline {
+	if missing != nil && !state.offline && url != "" {
 		exit_code: int
 		data, exit_code = curl("--fail", url)
 		if exit_code == CURL_NOT_FOUND do data = nil
 		if exit_code == 0 || exit_code == CURL_NOT_FOUND do _ = os.write_entire_file(path, data)
 	}
-	if img, err := image.load_from_bytes(data, allocator = context.temp_allocator); err == nil && img.depth == 8 {
+	if img, err := image.load_from_bytes(data, allocator = context.temp_allocator); err == nil && (img.depth == 8 || img.depth == 16) {
 		source := img.pixels.buf[:]
 		p.width, p.height = img.width, img.height
 		p.pixels = make([]u8, img.width * img.height * 4, os.heap_allocator())
+		// One or two bytes per sample; of two, the second is the one that counts.
+		size := img.depth / 8
+		sample :: proc(from: []u8, channel, size: int) -> u8 {return from[channel * size + size - 1]}
 		for i in 0 ..< img.width * img.height {
-			from, to := source[i * img.channels:], p.pixels[i * 4:]
+			from, to := source[i * img.channels * size:], p.pixels[i * 4:]
 			gray := img.channels < 3
-			to[0], to[1], to[2] = from[0], from[0 if gray else 1], from[0 if gray else 2]
-			to[3] = from[img.channels - 1] if img.channels % 2 == 0 else 255
+			to[0], to[1], to[2] = sample(from, 0, size), sample(from, 0 if gray else 1, size), sample(from, 0 if gray else 2, size)
+			to[3] = sample(from, img.channels - 1, size) if img.channels % 2 == 0 else 255
 		}
 	}
 	return p, true
