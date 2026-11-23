@@ -56,15 +56,20 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: i
 	// A picture would show through a popup, so the ones below a popup are left out.
 	x, c := app.cols - room^ + 1, app.cover
 	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right
-	if app.backend == .Kitty && !covered && person.pixels != nil && room^ >= PERSON_WIDTH {
-		key := hash.fnv64a(transmute([]byte)a.email, seed = 0x9e3779b97f4a7c15)
-		w, h := PERSON_WIDTH * app.cell_w, app.cell_h
-		pixels: []u8
-		if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
-		kitty_show(sb, &app.images, key, pixels, w, h, PICTURE_Z)
-		icon = ""
-	}
+	if !covered && room^ >= PERSON_WIDTH && draw_picture(app, sb, a.email, person) do icon = ""
 	link(sb, room, url, icon, PERSON_WIDTH)
+}
+
+// Puts the picture of a person at the cursor, PERSON_WIDTH cells wide, if there is one and
+// pictures can be drawn. The cursor stays where it is.
+draw_picture :: proc(app: ^App, sb: ^strings.Builder, email: string, person: Person) -> bool {
+	if app.backend != .Kitty || person.pixels == nil do return false
+	key := hash.fnv64a(transmute([]byte)email, seed = 0x9e3779b97f4a7c15)
+	w, h := PERSON_WIDTH * app.cell_w, app.cell_h
+	pixels: []u8
+	if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
+	kitty_show(sb, &app.images, key, pixels, w, h, PICTURE_Z)
+	return true
 }
 
 // One commit: its piece of the graph in `graph_cells` cells, then the text on a background in a
@@ -262,13 +267,14 @@ frame :: proc(sb: ^strings.Builder, left, above, below, width: int) {
 
 // What `git show --stat` says about the selected commit, in a popup that scrolls.
 OVERVIEW_WIDTH :: 100
+PEOPLE_LINES   :: [?]string{"Author: ", "Co-authored-by: "} // lines of the overview that name somebody
 ADDED_COLOR    :: Color{110, 205, 120}
 REMOVED_COLOR  :: Color{245, 110, 110}
 
 // Where the inside of the overview is on the screen.
 overview_place :: proc(app: ^App) -> (left, top, width, height: int, ok: bool) {
 	widest := 40
-	for text in app.overview do widest = max(widest, utf8.rune_count(text) + 2)
+	for text in app.overview do widest = max(widest, utf8.rune_count(text) + 2 + PERSON_WIDTH + 1)
 	width, height = min(app.cols - 4, OVERVIEW_WIDTH, widest), min(app.rows - 4, len(app.overview))
 	left, top = (app.cols - width) / 2 + 1, (app.rows - 1 - height) / 2 + 1
 	return left, top, width, height, width >= 12 && height >= 1
@@ -287,6 +293,19 @@ draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
 		// "file | 12 ++++--": the pluses and minuses in colour.
 		bar := strings.last_index(text, " | ")
 		if strings.has_prefix(text, "commit ") do strings.write_string(sb, BOLD)
+		// "Author: Name <address>" and "Co-authored-by: Name <address>": the picture before the name.
+		text := text
+		for label in PEOPLE_LINES {
+			open, close := strings.last_index_byte(text, '<'), strings.last_index_byte(text, '>')
+			if !strings.has_prefix(strings.trim_left_space(text), label) || open < 0 || close < open do continue
+			name := strings.index(text, label) + len(label)
+			put(sb, &room, text[:name])
+			if app.backend == .Kitty && room >= PERSON_WIDTH + 1 {
+				draw_picture(app, sb, text[open + 1:close], person_of(text[open + 1:close]))
+				put(sb, &room, "", PERSON_WIDTH + 1)
+			}
+			text, bar = text[name:], -1
+		}
 		put(sb, &room, text[:bar] if bar >= 0 else text)
 		for r in (text[bar:] if bar >= 0 else "") {
 			if r == '+' do fg(sb, ADDED_COLOR)
