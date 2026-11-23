@@ -53,7 +53,7 @@ Graph :: struct {
 	lines:   int,
 	columns: [dynamic][dynamic]int, // per column its tracks, sorted by start
 	links:   [dynamic]Link, // sorted by row
-	reserve: bool, // the fixed branches each have a column to themselves
+	reserve: bool, // the fixed branches each have a column to themselves, and no line sits on top of another
 }
 
 graph_build :: proc(commits: []Commit, tips: []Tip, sort: Sort, reserve_main := false) -> (g: Graph) {
@@ -208,7 +208,7 @@ connect :: proc(g: ^Graph) {
 // First fit: the fixed branches choose first, then everything from top to bottom, each taking
 // the leftmost column that is free for its whole length. With `reserve`, the fixed branches
 // that are there each keep a column to themselves, main/master the first and dev the second:
-// what continues on top of them then first moves out to a lane of its own.
+// what continues on top of them, or of any other line, then first moves out to a lane of its own.
 assign_columns :: proc(g: ^Graph) {
 	Key :: struct {
 		rank, start, track: int,
@@ -226,30 +226,38 @@ assign_columns :: proc(g: ^Graph) {
 	}
 	own[RANK_OTHER] = reserved
 
-	for k in keys {
-		t := &g.tracks[k.track]
-		// A second line of a fixed branch (it diverged from its remote) goes among the others.
-		place: for col := own[k.rank];; col = max(col + 1, reserved) {
-			for col >= len(g.columns) do append(&g.columns, make([dynamic]int))
-			ids := &g.columns[col]
-			end := t.end
-			// A line may sit directly on top of the commit it forked from...
-			if t.fork >= 0 && g.tracks[g.commits[t.fork].line].col == col do end -= 1
+	for k in keys do place(g, k.track, own[:], reserved)
+}
 
-			i := first_ending_at(g, col, t.start)
-			if i < len(ids) {
-				// ...also when that commit's line arrives after the fork was placed.
-				o := &g.tracks[ids[i]]
-				if o.fork >= 0 && g.commits[o.fork].line == k.track && o.end == t.start {
-					o.end -= 1
-					i += 1
-				}
+// Gives one track its column: the leftmost one, from `own[rank]` on, that is free for its length.
+place :: proc(g: ^Graph, track: int, own: []int, reserved: int) {
+	t := &g.tracks[track]
+	if t.col >= 0 do return
+	// With a lane for every line, the line this one grew out of goes first, to be the nearer one.
+	if g.reserve && t.fork >= 0 do place(g, g.commits[t.fork].line, own, reserved)
+
+	// A second line of a fixed branch (it diverged from its remote) goes among the others.
+	for col := own[t.rank];; col = max(col + 1, reserved) {
+		for col >= len(g.columns) do append(&g.columns, make([dynamic]int))
+		ids := &g.columns[col]
+		end := t.end
+		// A line may sit directly on top of the commit it forked from (unless every line is to
+		// have a lane of its own, in which case it always turns out of the way first)...
+		if !g.reserve && t.fork >= 0 && g.tracks[g.commits[t.fork].line].col == col do end -= 1
+
+		i := first_ending_at(g, col, t.start)
+		if i < len(ids) {
+			// ...also when that commit's line arrives after the fork was placed.
+			o := &g.tracks[ids[i]]
+			if !g.reserve && o.fork >= 0 && g.commits[o.fork].line == track && o.end == t.start {
+				o.end -= 1
+				i += 1
 			}
-			if i < len(ids) && g.tracks[ids[i]].start <= end do continue
-			t.col, t.end = col, end
-			inject_at(ids, i, k.track)
-			break place
 		}
+		if i < len(ids) && g.tracks[ids[i]].start <= end do continue
+		t.col, t.end = col, end
+		inject_at(ids, i, track)
+		return
 	}
 }
 

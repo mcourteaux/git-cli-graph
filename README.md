@@ -55,8 +55,8 @@ directory to look everybody up afresh.
 
 - `l` gives the fixed branches a column to themselves: the first for
   `main`/`master`, the second for `dev`/`develop` when there is one. A
-  branch that continues on top of them then first moves out to a lane of its
-  own. This and the hash, author and date settings are remembered in
+  branch that continues on top of them, or on top of any other branch, then
+  first moves out to a lane of its own. This and the hash, author and date settings are remembered in
   `~/.config/git-kitty-graph/settings`.
 
 - Subjects written as `type(topic): message` (the topic is optional, a `!`

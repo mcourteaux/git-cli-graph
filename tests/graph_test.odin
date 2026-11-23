@@ -114,15 +114,15 @@ cases := []Case {
 `,
 	},
 	{
-		"with the first column reserved for main, what sits on top of it moves to its own lane",
+		"with own lanes, what sits on top of main, or of any other branch, moves to a lane of its own",
 		{"b2 b1", "b1 a1", "a1 m2", "m2 m1", "m1"},
 		{"m1=main", "m2=main", "a1=a", "b2=b"},
 		.Cluster,
 		true,
 		`
-  ● b2
-  ● b1
-  ● a1
+    ● b2
+    ● b1
+  ●─╯ a1
 ●─╯ m2
 ● m1
 `,
