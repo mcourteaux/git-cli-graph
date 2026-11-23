@@ -59,6 +59,10 @@ directory to look everybody up afresh.
   own. This and the hash, author and date toggles are remembered in
   `~/.config/git-kitty-graph/settings`.
 
+- The hash and the author columns are as wide as you make them: drag their
+  right edge with the mouse. The widths are remembered with the other
+  settings (`Hash_Width 12`, `Names_Width 24` in the settings file).
+
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
 page up/down or ctrl-u/ctrl-d, home/end, the mouse wheel; a click selects
 a commit, or an entry or tab in the filter). As the mouse is reported to the

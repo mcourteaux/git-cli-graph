@@ -40,15 +40,17 @@ key_sequences := [?]Key_Sequence {
 	{"\r", ENTER}, {"\n", ENTER},
 }
 
-SCREEN_ON  :: "\e[?1049h\e[?25l\e[?7l\e[?1000h\e[?1006h" // alternate screen, no cursor, no wrap, mouse reports
-SCREEN_OFF :: "\e_Ga=d,d=A,q=2\e\\\e[?1006l\e[?1000l\e[?7h\e[?25h\e[?1049l"
+SCREEN_ON  :: "\e[?1049h\e[?25l\e[?7l\e[?1002h\e[?1006h" // alternate screen, no cursor, no wrap, mouse reports (also while dragging)
+SCREEN_OFF :: "\e_Ga=d,d=A,q=2\e\\\e[?1006l\e[?1002l\e[?7h\e[?25h\e[?1049l"
 
 // What the mouse does arrives as keys too; `mouse` is where (column, row from 1) it last did.
 CLICK      :: "\uE00B"
 WHEEL_UP   :: "\uE00C"
 WHEEL_DOWN :: "\uE00D"
+DRAG       :: "\uE00E" // moved with the button down
+RELEASE    :: "\uE00F"
 mouse: [2]int
-mouse_buttons := [?]Key_Sequence{{"0", CLICK}, {"64", WHEEL_UP}, {"65", WHEEL_DOWN}}
+mouse_buttons := [?]Key_Sequence{{"0M", CLICK}, {"32M", DRAG}, {"0m", RELEASE}, {"64M", WHEEL_UP}, {"65M", WHEEL_DOWN}}
 
 @(private = "file")
 saved: posix.termios
@@ -107,11 +109,12 @@ term_key :: proc(timeout_ms: int) -> rune {
 			key, size = 0, 2
 			for size < len(input) && (input[size] < 0x40 || input[size] > 0x7e) do size += 1
 			size = min(size + 1, len(input))
-			if input[2] == '<' && input[size - 1] == 'M' { 	// "\e[<button;column;rowM": a button went down
+			if input[2] == '<' { 	// "\e[<button;column;row" and M when a button goes down or moves, m when it comes up
 				report := strings.split(input[3:size - 1], ";", context.temp_allocator)
 				if len(report) == 3 {
 					mouse = {strconv.parse_int(report[1]) or_else 0, strconv.parse_int(report[2]) or_else 0}
-					for b in mouse_buttons do if b.bytes == report[0] do key = utf8.rune_at(b.key, 0)
+					what := strings.concatenate({report[0], input[size - 1:size]}, context.temp_allocator)
+					for b in mouse_buttons do if b.bytes == what do key = utf8.rune_at(b.key, 0)
 				}
 			}
 		} else if len(input) > 1 && strings.contains_rune("]P_^", rune(input[1])) {

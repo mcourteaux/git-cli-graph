@@ -15,8 +15,6 @@ CLEAR_EOL :: "\e[K"
 POPUP_BG   :: Color{38, 40, 52}
 POPUP_FG   :: Color{222, 224, 232}
 POPUP_EDGE :: Color{128, 134, 160}
-HASH_WIDTH :: 8
-NAME_WIDTH :: 16
 PERSON_WIDTH :: 2
 MAX_PEOPLE :: 3 // pictures per commit
 
@@ -95,8 +93,9 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	put(sb, &room, " ")
 	if .Hash in app.flags {
 		fg(sb, line.color)
-		if repo.forge != nil do link(sb, &room, forge_url(repo, repo.forge.commit, "{hash}", c.hash), c.hash, HASH_WIDTH)
-		else do put(sb, &room, c.hash, HASH_WIDTH)
+		if repo.forge != nil do link(sb, &room, forge_url(repo, repo.forge.commit, "{hash}", c.hash), c.hash, app.widths[.Hash_Width])
+		else do put(sb, &room, c.hash, app.widths[.Hash_Width])
+		app.edges[.Hash_Width] = app.cols - room + 1
 		put(sb, &room, " ")
 	}
 	strings.write_string(sb, PLAIN)
@@ -110,7 +109,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot])
 			else do put(sb, &room, "", PERSON_WIDTH)
 		}
-		names := min(NAME_WIDTH + int(people > 0), room)
+		names := min(app.widths[.Names_Width] + int(people > 0), room)
 		room -= names
 		if people > 0 do put(sb, &names, " ")
 		for a, i in c.authors {
@@ -118,6 +117,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 			put(sb, &names, a.name)
 		}
 		put(sb, &names, "", names)
+		app.edges[.Names_Width] = app.cols - room + 1
 		put(sb, &room, " ")
 	}
 
@@ -303,6 +303,7 @@ draw :: proc(app: ^App) {
 
 	body := app.rows - 1
 	count := len(app.graph.order)
+	app.edges = {}
 	app.top = clamp(app.top, app.cursor - body + 1, app.cursor)
 	app.top = clamp(app.top, 0, max(count - body, 0))
 

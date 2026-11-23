@@ -26,6 +26,16 @@ Flag :: enum {
 	Date,
 	Main_Lane, // nothing shares the columns of main/master and dev
 }
+// The columns whose width can be set, by dragging their right edge.
+Width :: enum {
+	Hash_Width,
+	Names_Width,
+}
+width_limits := [Width][2]int {
+	.Hash_Width  = {4, 40},
+	.Names_Width = {4, 60},
+}
+
 Backend :: enum {
 	Unicode,
 	Kitty,
@@ -43,6 +53,10 @@ App :: struct {
 	limit:                        int,
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
+	widths:                       [Width]int,
+	edges:                        [Width]int, // the screen column right behind each, 0 when not shown
+	dragging:                     Maybe(Width),
+	drag_from, drag_width:        int, // where the drag started, and the width at that time
 	backend:                      Backend,
 	cursor, top:                  int,
 	popup:                        bool,
@@ -72,6 +86,8 @@ main_keys := [?]Binding {
 	{WHEEL_UP, "", "", move, -3, nil},
 	{WHEEL_DOWN, "", "", move, 3, nil},
 	{CLICK, "", "", click, 0, nil},
+	{DRAG, "", "", drag, 0, nil},
+	{RELEASE, "", "", drop, 0, nil},
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
@@ -118,6 +134,11 @@ reload :: proc(app: ^App, _: int) {load(app)}
 // A click selects what is under it: a commit, or in the popup an entry or a tab.
 click :: proc(app: ^App, _: int) {
 	if !app.popup {
+		// On the edge of a column (or a cell beside it, to be easy to hit) a drag starts.
+		for edge, w in app.edges do if edge > 0 && abs(mouse.x - edge) <= 1 {
+			app.dragging, app.drag_from, app.drag_width = w, mouse.x, app.widths[w]
+			return
+		}
 		if row := app.top + mouse.y - 1; mouse.y < app.rows && row < len(app.graph.order) do app.cursor = row
 		return
 	}
@@ -135,6 +156,17 @@ click :: proc(app: ^App, _: int) {
 	}
 }
 
+drag :: proc(app: ^App, _: int) {
+	w, dragging := app.dragging.?
+	if !dragging do return
+	app.widths[w] = clamp(app.drag_width + mouse.x - app.drag_from, width_limits[w][0], width_limits[w][1])
+}
+
+drop :: proc(app: ^App, _: int) {
+	if app.dragging != nil do settings_save(app)
+	app.dragging = nil
+}
+
 switch_tab :: proc(app: ^App, by: int) {
 	if len(app.tabs) == 0 || by == 0 do return
 	app.tab = (app.tab + by + len(app.tabs)) % len(app.tabs)
@@ -147,7 +179,7 @@ toggle_flag :: proc(app: ^App, flag: int) {
 	if Flag(flag) == .Main_Lane do layout(app, selected(app))
 }
 
-// The flags that are on, by name, one per line.
+// The flags that are on, by name, one per line, and "name width" for the columns.
 SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config
 
 settings_path :: proc() -> string {
@@ -162,7 +194,13 @@ settings_load :: proc(app: ^App) {
 	app.flags = {}
 	text := string(data)
 	for line in strings.split_lines_iterator(&text) {
-		if flag, ok := reflect.enum_from_name(Flag, strings.trim_space(line)); ok do app.flags += {flag}
+		f := strings.fields(line, context.temp_allocator)
+		if len(f) == 1 {
+			if flag, ok := reflect.enum_from_name(Flag, f[0]); ok do app.flags += {flag}
+		} else if len(f) == 2 {
+			w := reflect.enum_from_name(Width, f[0]) or_continue
+			app.widths[w] = clamp(strconv.parse_int(f[1]) or_else app.widths[w], width_limits[w][0], width_limits[w][1])
+		}
 	}
 }
 
@@ -171,6 +209,7 @@ settings_save :: proc(app: ^App) {
 	os.make_directory_all(path[:strings.last_index_byte(path, '/')])
 	sb := strings.builder_make(context.temp_allocator)
 	for flag in app.flags do fmt.sbprintln(&sb, flag)
+	for width, w in app.widths do fmt.sbprintln(&sb, w, width)
 	_ = os.write_entire_file(path, sb.buf[:])
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
@@ -276,6 +315,7 @@ layout :: proc(app: ^App, keep: string) {
 main :: proc() {
 	app := new(App)
 	app.limit, app.flags = 20000, {.Hash, .Author, .Date}
+	app.widths = {.Hash_Width = 8, .Names_Width = 16}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)
 	printing, offline := !os.is_tty(os.stdout), false
