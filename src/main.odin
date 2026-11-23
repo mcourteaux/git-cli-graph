@@ -73,6 +73,9 @@ App :: struct {
 	popup:                        bool,
 	overview:                     []string, // lines of the overview of a commit while it is open
 	overview_top:                 int,
+	cover:                        struct {
+		left, top, right, bottom: int,
+	}, // the part of the screen below a popup; all zero without one
 	entry_cursor, entry_top:      int,
 	message:                      string,
 	rows, cols, cell_w, cell_h:   int,

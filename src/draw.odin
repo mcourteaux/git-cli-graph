@@ -49,11 +49,14 @@ link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
 
 // Two cells for a person, linked to where they are online: their picture, round, where pictures
 // can be drawn and there is one, else the icon of the forge.
-draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author) {
+draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: int) {
 	person := person_of(a.email)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
-	if app.backend == .Kitty && !app.popup && app.overview == nil && person.pixels != nil && room^ >= PERSON_WIDTH {
+	// A picture would show through a popup, so the ones below a popup are left out.
+	x, c := app.cols - room^ + 1, app.cover
+	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right
+	if app.backend == .Kitty && !covered && person.pixels != nil && room^ >= PERSON_WIDTH {
 		key := hash.fnv64a(transmute([]byte)a.email, seed = 0x9e3779b97f4a7c15)
 		w, h := PERSON_WIDTH * app.cell_w, app.cell_h
 		pixels: []u8
@@ -113,7 +116,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	}
 	if .Author in app.flags {
 		for slot in 0 ..< people {
-			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot])
+			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot], row - app.top + 1)
 			else do put(sb, &room, "", PERSON_WIDTH)
 		}
 		names := min(app.widths[.Names_Width] + int(people > 0), room)
@@ -262,13 +265,19 @@ OVERVIEW_WIDTH :: 100
 ADDED_COLOR    :: Color{110, 205, 120}
 REMOVED_COLOR  :: Color{245, 110, 110}
 
+// Where the inside of the overview is on the screen.
+overview_place :: proc(app: ^App) -> (left, top, width, height: int, ok: bool) {
+	widest := 40
+	for text in app.overview do widest = max(widest, utf8.rune_count(text) + 2)
+	width, height = min(app.cols - 4, OVERVIEW_WIDTH, widest), min(app.rows - 4, len(app.overview))
+	left, top = (app.cols - width) / 2 + 1, (app.rows - 1 - height) / 2 + 1
+	return left, top, width, height, width >= 12 && height >= 1
+}
+
 draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
 	lines := app.overview
-	widest := 40
-	for text in lines do widest = max(widest, utf8.rune_count(text) + 2)
-	width, height := min(app.cols - 4, OVERVIEW_WIDTH, widest), min(app.rows - 4, len(lines))
-	if width < 12 || height < 1 do return
-	left, top := (app.cols - width) / 2 + 1, (app.rows - 1 - height) / 2 + 1
+	left, top, width, height, ok := overview_place(app)
+	if !ok do return
 	app.overview_top = clamp(app.overview_top, 0, len(lines) - height)
 	frame(sb, left, top - 1, top + height, width)
 	for text, y in lines[app.overview_top:][:height] {
@@ -388,6 +397,14 @@ draw :: proc(app: ^App) {
 	body := app.rows - 1
 	count := len(app.graph.order)
 	app.edges = {}
+
+	// The cells a popup takes, outline included.
+	app.cover = {}
+	if left, top, width, height, ok := overview_place(app); ok && app.overview != nil {
+		app.cover = {left - 1, top - 1, left + width, top + height}
+	} else if p, shown := popup_place(app); shown && app.popup {
+		app.cover = {p.left - 1, p.top - 1, p.left + p.width, p.top + p.height + 3}
+	}
 	app.top = clamp(app.top, app.cursor - body + 1, app.cursor)
 	app.top = clamp(app.top, 0, max(count - body, 0))
 
