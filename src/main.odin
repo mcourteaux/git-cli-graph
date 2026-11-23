@@ -71,6 +71,8 @@ App :: struct {
 	backend:                      Backend,
 	cursor, top:                  int,
 	popup:                        bool,
+	overview:                     []string, // lines of the overview of a commit while it is open
+	overview_top:                 int,
 	entry_cursor, entry_top:      int,
 	message:                      string,
 	rows, cols, cell_w, cell_h:   int,
@@ -91,7 +93,7 @@ main_keys := [?]Binding {
 	{UP + "k", "", "", move, -1, nil},
 	{DOWN + "j", "", "", move, 1, nil},
 	{PGUP + "\x15", "", "", page, -1, nil},
-	{PGDN + " \x04", "", "", page, 1, nil},
+	{PGDN + "\x04", "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
 	{WHEEL_UP, "", "", move, -3, nil},
@@ -110,9 +112,23 @@ main_keys := [?]Binding {
 	{"y", "y", "Copy hash", copy, 0, nil},
 	{"b", "b", "Copy branch", copy, 1, nil},
 	{"c", "c", "HEAD", to_head, 0, nil},
-	{ENTER, "⏎", "Show", show_commit, 0, nil},
+	{" ", "Space", "Overview", toggle_overview, 0, nil},
+	{ENTER, "⏎", "Diff", show_commit, 0, nil},
 	{"r", "r", "Reload", reload, 0, nil},
 	{"q\x03", "q", "Quit", quit, 0, nil},
+}
+overview_keys := [?]Binding {
+	{UP + "k", "", "", move, -1, nil},
+	{DOWN + "j", "", "", move, 1, nil},
+	{PGUP + "\x15", "", "", page, -1, nil},
+	{PGDN + "\x04", "", "", page, 1, nil},
+	{HOME + "g", "", "", move, min(int) / 2, nil},
+	{END + "G", "", "", move, max(int) / 2, nil},
+	{WHEEL_UP, "", "", move, -3, nil},
+	{WHEEL_DOWN, "", "", move, 3, nil},
+	{ENTER, "⏎", "Diff", show_commit, 0, nil},
+	{" " + ESC + "q", "Space", "Close", toggle_overview, 0, nil},
+	{"\x03", "", "", quit, 0, nil},
 }
 popup_keys := [?]Binding {
 	{UP + "k", "", "", move, -1, nil},
@@ -132,7 +148,28 @@ popup_keys := [?]Binding {
 	{"\x03", "", "", quit, 0, nil},
 }
 
+// The keys that count right now.
+bindings :: proc(app: ^App) -> []Binding {
+	return overview_keys[:] if app.overview != nil else popup_keys[:] if app.popup else main_keys[:]
+}
+
+// Opens the overview of the selected commit, or closes it.
+toggle_overview :: proc(app: ^App, _: int) {
+	if app.overview != nil || len(app.graph.order) == 0 {
+		app.overview = nil
+		return
+	}
+	stat := fmt.tprintf("--stat=%d", min(app.cols - 4, OVERVIEW_WIDTH) - 2)
+	text, _ := git("show", "--no-color", "--format=medium", stat, app.repo.commits[app.graph.order[app.cursor]].hash)
+	text, _ = strings.replace_all(text, "\t", "    ")
+	app.overview, app.overview_top = strings.split_lines(text), 0
+}
+
 move :: proc(app: ^App, by: int) {
+	if app.overview != nil {
+		app.overview_top += clamp(by, -len(app.overview), len(app.overview)) // clamped to its range when drawn
+		return
+	}
 	if app.popup {
 		if len(app.tabs) == 0 do return
 		tab := app.tabs[app.tab]
@@ -190,7 +227,7 @@ toggle_flag :: proc(app: ^App, flag: int) {
 	if Flag(flag) == .Main_Lane do layout(app, selected(app))
 }
 
-// The flags that are on, by name, one per line, "name width" for the columns, and "Date mode".
+// The flags that are on, by name, one per line, "name width" for the columns, "Date mode" and "Sort mode".
 SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config
 
 settings_path :: proc() -> string {
@@ -210,6 +247,8 @@ settings_load :: proc(app: ^App) {
 			if flag, ok := reflect.enum_from_name(Flag, f[0]); ok do app.flags += {flag}
 		} else if len(f) == 2 && f[0] == "Date" {
 			app.date = reflect.enum_from_name(Date_Mode, f[1]) or_else app.date
+		} else if len(f) == 2 && f[0] == "Sort" {
+			app.sort = reflect.enum_from_name(Sort, f[1]) or_else app.sort
 		} else if len(f) == 2 {
 			w := reflect.enum_from_name(Width, f[0]) or_continue
 			app.widths[w] = clamp(strconv.parse_int(f[1]) or_else app.widths[w], width_limits[w][0], width_limits[w][1])
@@ -224,6 +263,7 @@ settings_save :: proc(app: ^App) {
 	for flag in app.flags do fmt.sbprintln(&sb, flag)
 	for width, w in app.widths do fmt.sbprintln(&sb, w, width)
 	fmt.sbprintln(&sb, "Date", app.date)
+	fmt.sbprintln(&sb, "Sort", app.sort)
 	_ = os.write_entire_file(path, sb.buf[:])
 }
 date_state :: proc(app: ^App, _: int) -> (string, bool) {return date_names[app.date], app.date != .Off}
@@ -237,6 +277,7 @@ backend_state :: proc(app: ^App, _: int) -> (string, bool) {return "kitty" if ap
 
 toggle_sort :: proc(app: ^App, _: int) {
 	app.sort = Sort((int(app.sort) + 1) % len(Sort))
+	settings_save(app)
 	layout(app, selected(app))
 }
 
@@ -411,7 +452,7 @@ main :: proc() {
 		if key == 0 do continue
 		dirty = true
 		app.message = ""
-		for b in (popup_keys[:] if app.popup else main_keys[:]) {
+		for b in bindings(app) {
 			if strings.contains_rune(b.keys, key) {
 				b.action(app, b.arg)
 				break

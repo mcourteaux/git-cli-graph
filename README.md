@@ -56,12 +56,14 @@ directory to look everybody up afresh.
 - `l` gives the fixed branches a column to themselves: the first for
   `main`/`master`, the second for `dev`/`develop` when there is one. A
   branch that continues on top of them, or on top of any other branch, then
-  first moves out to a lane of its own. This and the hash, author and date settings are remembered in
+  first moves out to a lane of its own. This and the hash, author, date and sort settings are remembered in
   `~/.config/git-kitty-graph/settings`.
 
 - Subjects written as `type(topic): message` (the topic is optional, a `!`
   marks a breaking change) get their type in bold, coloured for the usual
   types (`feat`, `fix`, `docs`, ...), and their topic in italics.
+- Space pops up an overview of the selected commit: who, when, the whole
+  message and the files it touched. Enter shows the full diff in git's pager.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their

@@ -5,6 +5,7 @@ import "core:hash"
 import "core:os"
 import "core:strings"
 import "core:unicode"
+import "core:unicode/utf8"
 
 RESET     :: "\e[0m"
 PLAIN     :: "\e[22;23;39m" // normal weight, upright, default colour: the row's background stays
@@ -52,7 +53,7 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author) {
 	person := person_of(a.email)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
-	if app.backend == .Kitty && !app.popup && person.pixels != nil && room^ >= PERSON_WIDTH {
+	if app.backend == .Kitty && !app.popup && app.overview == nil && person.pixels != nil && room^ >= PERSON_WIDTH {
 		key := hash.fnv64a(transmute([]byte)a.email, seed = 0x9e3779b97f4a7c15)
 		w, h := PERSON_WIDTH * app.cell_w, app.cell_h
 		pixels: []u8
@@ -208,7 +209,7 @@ draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, 
 draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
 	fmt.sbprintf(sb, "\e[%d;1H" + RESET, app.rows)
 	room := app.cols
-	for b in (popup_keys[:] if app.popup else main_keys[:]) {
+	for b in bindings(app) {
 		if b.hint == "" do continue
 		text, on := "", true
 		if b.state != nil do text, on = b.state(app, b.arg)
@@ -227,6 +228,65 @@ draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
 	strings.write_string(sb, RESET)
 	put(sb, &room, app.message, room - 1)
 	strings.write_string(sb, CLEAR_EOL)
+}
+
+// The outline of a popup. A row of it starts with `line` and ends with `edge(sb, "│")`; `edge`
+// also puts the plain popup colours back.
+edge :: proc(sb: ^strings.Builder, glyph: string) {
+	strings.write_string(sb, RESET)
+	bg(sb, POPUP_BG)
+	fg(sb, POPUP_EDGE)
+	strings.write_string(sb, glyph)
+	fg(sb, POPUP_FG)
+}
+line :: proc(sb: ^strings.Builder, y, x: int) {
+	fmt.sbprintf(sb, "\e[%d;%dH", y, x - 1)
+	edge(sb, "│")
+}
+// The rows above and below a popup whose inside starts at column `left` and is `width` wide.
+frame :: proc(sb: ^strings.Builder, left, above, below, width: int) {
+	horizontal := strings.repeat("─", width, context.temp_allocator)
+	for border in ([?]struct {
+			y:           int,
+			left, right: string,
+		}{{above, "╭", "╮"}, {below, "╰", "╯"}}) {
+		fmt.sbprintf(sb, "\e[%d;%dH", border.y, left - 1)
+		edge(sb, border.left)
+		edge(sb, horizontal)
+		edge(sb, border.right)
+	}
+}
+
+// What `git show --stat` says about the selected commit, in a popup that scrolls.
+OVERVIEW_WIDTH :: 100
+ADDED_COLOR    :: Color{110, 205, 120}
+REMOVED_COLOR  :: Color{245, 110, 110}
+
+draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
+	lines := app.overview
+	widest := 40
+	for text in lines do widest = max(widest, utf8.rune_count(text) + 2)
+	width, height := min(app.cols - 4, OVERVIEW_WIDTH, widest), min(app.rows - 4, len(lines))
+	if width < 12 || height < 1 do return
+	left, top := (app.cols - width) / 2 + 1, (app.rows - 1 - height) / 2 + 1
+	app.overview_top = clamp(app.overview_top, 0, len(lines) - height)
+	frame(sb, left, top - 1, top + height, width)
+	for text, y in lines[app.overview_top:][:height] {
+		line(sb, top + y, left)
+		room := width
+		put(sb, &room, " ")
+		// "file | 12 ++++--": the pluses and minuses in colour.
+		bar := strings.last_index(text, " | ")
+		if strings.has_prefix(text, "commit ") do strings.write_string(sb, BOLD)
+		put(sb, &room, text[:bar] if bar >= 0 else text)
+		for r in (text[bar:] if bar >= 0 else "") {
+			if r == '+' do fg(sb, ADDED_COLOR)
+			if r == '-' do fg(sb, REMOVED_COLOR)
+			put(sb, &room, utf8.runes_to_string({r}, context.temp_allocator))
+		}
+		put(sb, &room, "", room)
+		edge(sb, "│")
+	}
 }
 
 // Where the popup is on the screen: its top left cell (the row of tabs), its width, the number
@@ -261,28 +321,7 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	app.entry_top = clamp(app.entry_top, app.entry_cursor - height + 1, app.entry_cursor)
 	app.entry_top = clamp(app.entry_top, tab.first, max(tab.first + tab.count - height, tab.first))
 
-	// A row starts and ends with the outline; `edge` also puts the plain popup colours back.
-	edge :: proc(sb: ^strings.Builder, glyph: string) {
-		strings.write_string(sb, RESET)
-		bg(sb, POPUP_BG)
-		fg(sb, POPUP_EDGE)
-		strings.write_string(sb, glyph)
-		fg(sb, POPUP_FG)
-	}
-	line :: proc(sb: ^strings.Builder, y, x: int) {
-		fmt.sbprintf(sb, "\e[%d;%dH", y, x - 1)
-		edge(sb, "│")
-	}
-	horizontal := strings.repeat("─", width, context.temp_allocator)
-	for border in ([?]struct {
-			y:           int,
-			left, right: string,
-		}{{top - 1, "╭", "╮"}, {top + height + 3, "╰", "╯"}}) {
-		fmt.sbprintf(sb, "\e[%d;%dH", border.y, left - 1)
-		edge(sb, border.left)
-		edge(sb, horizontal)
-		edge(sb, border.right)
-	}
+	frame(sb, left, top - 1, top + height + 3, width)
 
 	line(sb, top, left)
 	room := width
@@ -370,6 +409,7 @@ draw :: proc(app: ^App) {
 	}
 	draw_bar(app, sb)
 	if app.popup do draw_popup(app, sb)
+	if app.overview != nil do draw_overview(app, sb)
 	strings.write_string(sb, RESET + "\e[?2026l")
 	os.write(os.stdout, sb.buf[:])
 }
