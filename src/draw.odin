@@ -128,7 +128,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		color, _ := branch_style(ref.branch, "")
 		switch ref.kind {
 		case .Head:   draw_label(sb, &room, row_bg, "", ref.name, color, "◉ " if ref.current else "")
-		case .Remote: draw_label(sb, &room, row_bg, ref.name[:len(ref.name) - len(ref.branch)], ref.branch, color)
+		case .Remote: draw_label(sb, &room, row_bg, ref.name[:len(ref.name) - len(ref.branch) - 1], ref.branch, color)
 		case .Tag:    draw_label(sb, &room, row_bg, "", ref.name, TAG_COLOR, "⚑ ")
 		}
 	}
@@ -137,8 +137,8 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	strings.write_string(sb, CLEAR_EOL)
 }
 
-// A ref as a pill in the colour of its branch. The remote it lives on, if any, is written in
-// a colour of its own, so that "origin/x" never looks like a branch called "origin/x".
+// A ref as a pill in the colour of its branch. The remote it lives on, if any, is written
+// differently and ends in a colon, so that "origin:x" never looks like a branch called "origin/x".
 // `row` is the escape sequence that sets the background of the row again.
 draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, color: Color, mark := "") {
 	fg(sb, color)
@@ -148,6 +148,7 @@ draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, 
 	bg(sb, blend(REMOTE_TEXT, color, REMOTE_OPACITY)) // as if see-through: part pill, part text
 	strings.write_string(sb, BOLD)
 	put(sb, room, remote)
+	put(sb, room, ":" if remote != "" else "") // not the "/" git writes: that one also separates parts of a name
 	strings.write_string(sb, "\e[22m")
 	strings.write_string(sb, row)
 	put(sb, room, mark)
