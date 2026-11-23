@@ -29,9 +29,9 @@ is not a terminal (or with `--print`) the whole graph is written out once.
   cell per column, real curves; the default in kitty, ghostty and WezTerm)
   and box drawing characters (two cells per column, works anywhere).
 - Ref labels as pills in the colour of their branch (the rounded ends are
-  Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The remote part of `origin/main`
-  has its own colour, so a remote `mcourteaux` and a branch prefix
-  `mcourteaux/` are never confused.
+  Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The
+  remote part of `origin/main` is written in a colour of its own, so a
+  remote `mcourteaux` and a branch prefix `mcourteaux/` are never confused.
 - Behind every commit are its author and the people in its `Co-authored-by`
   lines. With a GitHub or GitLab remote each of them is a link to their
   profile (or, when the user name is unknown, to their commits), and the

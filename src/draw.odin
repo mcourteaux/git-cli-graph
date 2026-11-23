@@ -85,7 +85,12 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	put(sb, &room, "", room)
 
 	room = app.cols - graph_cells
-	if base, tinted := app.bg.?; tinted do bg(sb, blend(line.color, base, 0.42 if selected else 0.14))
+	row_bg := "\e[49m"
+	if base, tinted := app.bg.?; tinted {
+		tint := blend(line.color, base, 0.42 if selected else 0.14)
+		row_bg = fmt.tprintf("\e[48;2;%d;%d;%dm", tint.r, tint.g, tint.b)
+	}
+	strings.write_string(sb, row_bg)
 	put(sb, &room, " ")
 	if .Hash in app.flags {
 		fg(sb, line.color)
@@ -115,15 +120,15 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		put(sb, &room, " ")
 	}
 
-	if at == repo.head && repo.detached do draw_label(sb, &room, "", "HEAD", HEAD_COLOR)
+	if at == repo.head && repo.detached do draw_label(sb, &room, row_bg, "", "HEAD", HEAD_COLOR)
 	labels := repo.labels[at] or_else nil
 	for i in labels {
 		ref := repo.refs[i]
 		color, _ := branch_style(ref.branch, "")
 		switch ref.kind {
-		case .Head:   draw_label(sb, &room, "", ref.name, color, "◉ " if ref.current else "")
-		case .Remote: draw_label(sb, &room, ref.name[:len(ref.name) - len(ref.branch)], ref.branch, color)
-		case .Tag:    draw_label(sb, &room, "", ref.name, TAG_COLOR, "⚑ ")
+		case .Head:   draw_label(sb, &room, row_bg, "", ref.name, color, "◉ " if ref.current else "")
+		case .Remote: draw_label(sb, &room, row_bg, ref.name[:len(ref.name) - len(ref.branch)], ref.branch, color)
+		case .Tag:    draw_label(sb, &room, row_bg, "", ref.name, TAG_COLOR, "⚑ ")
 		}
 	}
 	if selected do strings.write_string(sb, BOLD)
@@ -131,14 +136,17 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	strings.write_string(sb, CLEAR_EOL)
 }
 
-// A ref as a pill in the colour of its branch. The remote it lives on, if any, is set apart in
+// A ref as a pill in the colour of its branch. The remote it lives on, if any, is written in
 // a colour of its own, so that "origin/x" never looks like a branch called "origin/x".
-draw_label :: proc(sb: ^strings.Builder, room: ^int, remote, name: string, color: Color, mark := "") {
-	fg(sb, REMOTE_COLOR if remote != "" else color)
-	put(sb, room, PILL_LEFT)
-	strings.write_string(sb, "\e[7m") // inverse: the row's background shows through as the text
-	put(sb, room, remote)
+// `row` is the escape sequence that sets the background of the row again.
+draw_label :: proc(sb: ^strings.Builder, room: ^int, row, remote, name: string, color: Color, mark := "") {
 	fg(sb, color)
+	put(sb, room, PILL_LEFT)
+	// Inverse: the colour of the pill is the foreground, the colour of its text the background.
+	strings.write_string(sb, "\e[7m")
+	bg(sb, REMOTE_TEXT)
+	put(sb, room, remote)
+	strings.write_string(sb, row)
 	put(sb, room, mark)
 	put(sb, room, name)
 	strings.write_string(sb, "\e[27m")

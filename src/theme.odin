@@ -35,7 +35,8 @@ palette := [?]Color {
 	{160, 208, 72},
 }
 
-REMOTE_COLOR :: Color{90, 120, 200} // the "origin/" part of a label, and remotes in the filter
+REMOTE_COLOR :: Color{90, 120, 200} // remotes in the filter
+REMOTE_TEXT  :: Color{24, 52, 168} // the "origin/" part of a label, written on the colour of its branch
 TAG_COLOR    :: Color{120, 124, 134}
 HEAD_COLOR   :: Color{224, 72, 72}
 BAR_COLOR    :: Color{56, 178, 188}
