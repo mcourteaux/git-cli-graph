@@ -322,8 +322,17 @@ run :: proc(app: ^App, command: ..string) {
 	clear(&app.images)
 }
 
+STAY :: " -+F"
+
 show_commit :: proc(app: ^App, _: int) {
-	if len(app.graph.order) > 0 do run(app, "git", "show", app.repo.commits[app.graph.order[app.cursor]].hash)
+	if len(app.graph.order) == 0 do return
+	// git has `less` leave at once when everything fits on one screen, which here means that a
+	// short diff is gone before it was seen. "-+F" at the end takes just that option back.
+	less := os.get_env("LESS", context.temp_allocator)
+	if !strings.has_suffix(less, STAY) {
+		_ = os.set_env("LESS", strings.concatenate({less if less != "" else "-R", STAY}, context.temp_allocator))
+	}
+	run(app, "git", "show", app.repo.commits[app.graph.order[app.cursor]].hash)
 }
 
 edit_filter :: proc(app: ^App, _: int) {
