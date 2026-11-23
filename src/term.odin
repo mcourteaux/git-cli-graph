@@ -49,6 +49,8 @@ saved: posix.termios
 pending: [dynamic]byte
 
 term_enter :: proc() {
+	// Input outlives every reload, so it must not live in the arena that a reload empties.
+	if pending.allocator.procedure == nil do pending = make([dynamic]byte, os.heap_allocator())
 	posix.tcgetattr(posix.STDIN_FILENO, &saved)
 	raw := saved
 	raw.c_lflag -= {.ICANON, .ECHO, .ISIG, .IEXTEN}
@@ -98,6 +100,10 @@ term_key :: proc(timeout_ms: int) -> rune {
 			key, size = 0, 2
 			for size < len(input) && (input[size] < 0x40 || input[size] > 0x7e) do size += 1
 			size = min(size + 1, len(input))
+		} else if len(input) > 1 && strings.contains_rune("]P_^", rune(input[1])) {
+			// A reply of the terminal to a question somebody else asked: skip it to its terminator.
+			key, size = 0, len(input)
+			if end := strings.index_any(input[2:], "\a\e"); end >= 0 do size = min(2 + end + 2 * int(input[2 + end] == '\e'), len(input))
 		}
 	}
 	remove_range(&pending, 0, size)

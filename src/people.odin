@@ -55,6 +55,10 @@ state: struct {
 // Starts looking people up. Without this, `person_of` knows nobody.
 people_start :: proc(repo: ^Repo, offline: bool) {
 	state.offline = offline
+	// All of this is shared with the worker and outlives every reload: it lives on the heap.
+	state.known = make(map[string]Person, os.heap_allocator())
+	state.logins = make(map[string]string, os.heap_allocator())
+	state.wanted = make([dynamic]string, os.heap_allocator())
 	context.allocator = os.heap_allocator()
 	base := os.get_env("XDG_CACHE_HOME", context.allocator)
 	if base == "" do base = strings.concatenate({os.get_env("HOME", context.allocator), "/.cache"})

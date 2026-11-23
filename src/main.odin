@@ -123,8 +123,10 @@ toggle_sort :: proc(app: ^App, _: int) {
 }
 
 toggle_backend :: proc(app: ^App, _: int) {
-	if app.backend == .Kitty do app.backend = .Unicode
-	else if app.cell_w > 0 do app.backend = .Kitty
+	if app.backend == .Kitty {
+		app.backend = .Unicode
+		os.write_string(os.stdout, KITTY_UNPLACE) // nothing else takes the pictures off the screen
+	} else if app.cell_w > 0 do app.backend = .Kitty
 	else do app.message = "this terminal does not report its size in pixels"
 }
 
