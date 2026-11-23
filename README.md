@@ -18,7 +18,8 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 ## What you see
 
 - One row per commit, a dot on the line of its branch. `main`/`master` are
-  always gold and `dev`/`develop` always silver; every other branch gets a
+  always gold and `dev`/`develop` always silver (and glow in the kitty
+  backend); every other branch gets a
   colour derived from its name, the same on every machine. The text of a
   commit sits on a faint shade of its line's colour.
 - A line never changes column. Lines that do not overlap share a column, and

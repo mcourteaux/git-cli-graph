@@ -47,6 +47,12 @@ NODE_MERGE :: '○'
 // Box drawing by the arms a cell has: up = 1, down = 2, left = 4, right = 8.
 box := [16]rune{' ', '╵', '╷', '│', '╴', '╯', '╮', '┤', '╶', '╰', '╭', '├', '─', '┴', '┬', '┼'}
 
+// The fixed branches are told apart from the rest by their colour alone.
+is_fixed_color :: proc(c: Color) -> bool {
+	for f in fixed_branches do if f.color == c do return true
+	return false
+}
+
 branch_style :: proc(name, seed: string) -> (Color, int) {
 	for f in fixed_branches do if f.name == name do return f.color, f.rank
 	key := name if name != "" else seed

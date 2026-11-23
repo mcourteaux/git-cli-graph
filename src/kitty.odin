@@ -15,6 +15,8 @@ LANE_PITCH    :: 1.0 // distance between columns, in cell widths
 GRAPH_Z       :: -1073741825 // below text, and below cells that have a background colour
 PICTURE_Z     :: -1 // below text, above the background of its row
 PICTURE_MARGIN :: 1 // pixels kept free around a picture
+GLOW_REACH    :: 0.42 // how far the halo of a fixed branch reaches, in cell widths
+GLOW_STRENGTH :: 0.5 // its opacity right at the line
 MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
@@ -42,6 +44,7 @@ Stroke :: struct {
 	half:  f32, // half the line width
 	color: Color,
 	erase: bool, // cut a gap instead of drawing
+	glow:  f32, // > 0: not the stroke itself but a halo that fades out over this distance
 }
 
 // The drawing of one row, for a cell of w x h pixels.
@@ -61,8 +64,15 @@ row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 			if t.down && !lane.up do from_down = mid + bend
 			if !t.down && !lane.down do from_up = mid - bend
 		}
-		if lane.up do append(&strokes, Stroke{kind = .Segment, a = {x(col, pitch), -half}, b = {x(col, pitch), from_up}, half = half, color = lane.up_color})
-		if lane.down do append(&strokes, Stroke{kind = .Segment, a = {x(col, pitch), from_down}, b = {x(col, pitch), h + half}, half = half, color = lane.down_color})
+		upper := Stroke{kind = .Segment, a = {x(col, pitch), -half}, b = {x(col, pitch), from_up}, half = half, color = lane.up_color}
+		lower := Stroke{kind = .Segment, a = {x(col, pitch), from_down}, b = {x(col, pitch), h + half}, half = half, color = lane.down_color}
+		if lane.up && lane.down && lane.up_color == lane.down_color {
+			upper.b = lower.b // one line passing through: one stroke, so that its halo is even
+			append(&strokes, upper)
+		} else {
+			if lane.up do append(&strokes, upper)
+			if lane.down do append(&strokes, lower)
+		}
 	}
 	for t in s.turns {
 		side: f32 = 1 if t.col > s.node else -1
@@ -79,7 +89,18 @@ row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 	append(&strokes, Stroke{kind = .Disc, a = center, r = dot + gap - half, erase = true})
 	if s.merge do append(&strokes, Stroke{kind = .Ring, a = center, r = dot - half, half = half, color = s.color})
 	else do append(&strokes, Stroke{kind = .Disc, a = center, r = dot, color = s.color})
-	return strokes[:]
+
+	// The branches everybody looks for glow: each of their strokes lies on a halo of itself.
+	drawing := make([dynamic]Stroke, context.temp_allocator)
+	for stroke in strokes {
+		if !stroke.erase && is_fixed_color(stroke.color) {
+			halo := stroke
+			halo.glow = w * GLOW_REACH
+			append(&drawing, halo)
+		}
+		append(&drawing, stroke)
+	}
+	return drawing[:]
 }
 
 distance :: proc(s: Stroke, p: [2]f32) -> f32 {
@@ -105,7 +126,12 @@ rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
 	pixels := make([]u8, w * h * 4, context.temp_allocator)
 	for s in strokes {
 		for y in 0 ..< h do for x in 0 ..< w {
-			cover := clamp(s.half + 0.5 - distance(s, {f32(x) + 0.5, f32(y) + 0.5}), 0, 1)
+			away := distance(s, {f32(x) + 0.5, f32(y) + 0.5}) - s.half
+			cover := clamp(0.5 - away, 0, 1)
+			if s.glow > 0 {
+				fade := 1 - clamp(away / s.glow, 0, 1)
+				cover = GLOW_STRENGTH * fade * fade
+			}
 			if cover == 0 do continue
 			px := pixels[(y * w + x) * 4:][:4]
 			below := f32(px[3]) / 255 * (1 - cover)
