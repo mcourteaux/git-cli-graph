@@ -16,6 +16,13 @@ For Windows: `build.bat` there, or `./build-windows.sh` to cross-build
 that speaks escape sequences (Windows Terminal, WezTerm); settings and the
 cache go to `%APPDATA%` and `%LOCALAPPDATA%`.
 
+For macOS: `./build.sh` on a Mac, or `./build-macos.sh` to cross-build from
+Linux (needs zig as well): `git-kitty-graph-macos-arm64` for Apple Silicon,
+`git-kitty-graph-macos-amd64` for Intel, and `git-kitty-graph-macos` with both
+in one file. They need macOS 11 or newer. A binary that was downloaded
+rather than built on the Mac is held back by macOS until you run
+`xattr -d com.apple.quarantine <file>` on it.
+
 `./git-kitty-graph --install` makes it `git graph`: it links the binary into
 `~/.local/bin` and sets the git alias `graph`. An alias `graph` you already
 had is kept as `git graph-log`; `--uninstall` puts everything back.
