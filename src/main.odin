@@ -26,6 +26,7 @@ Flag :: enum {
 	Hash,
 	Author,
 	Main_Lane, // nothing shares the columns of main/master and dev
+	Changes, // the column of files touched and lines added and deleted
 }
 // The columns whose width can be set, by dragging their right edge.
 Width :: enum {
@@ -110,6 +111,7 @@ main_keys := [?]Binding {
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
 	{"d", "d", "Date", cycle_date, 0, date_state},
+	{"x", "x", "Changes", toggle_flag, int(Flag.Changes), flag_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
 	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
@@ -151,6 +153,14 @@ popup_keys := [?]Binding {
 	{"e", "e", "Edit as text", edit_filter, 0, nil},
 	{"f" + ESC + "q", "Esc", "Close", toggle_popup, 0, nil},
 	{"\x03", "", "", quit, 0, nil},
+}
+
+// Whether something is being looked up in the background, and a number that changes whenever
+// some of it arrived.
+progress :: proc() -> (busy: bool, found: int) {
+	people, faces := people_progress()
+	stats, counts := stats_progress()
+	return people || stats, faces + counts
 }
 
 // The keys that count right now.
@@ -451,7 +461,7 @@ main :: proc() {
 		}
 		dirty |= rows != app.rows || cols != app.cols || cell_w != app.cell_w || cell_h != app.cell_h
 		app.rows, app.cols, app.cell_w, app.cell_h = rows, cols, cell_w, cell_h
-		busy, found := people_progress()
+		busy, found := progress()
 		dirty |= found != shown
 		shown = found
 		if dirty do draw(app)
@@ -464,7 +474,7 @@ main :: proc() {
 		}
 		free_all(context.temp_allocator)
 
-		busy, found = people_progress() // drawing may just have asked for people, and they may be there already
+		busy, found = progress() // drawing may just have asked for things, and they may be there already
 		key := term_key(0 if found != shown else 30 if busy else 250)
 		if key == 0 do continue
 		dirty = true

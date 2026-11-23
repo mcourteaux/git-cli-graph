@@ -137,6 +137,31 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		put(sb, &room, " ")
 	}
 
+	if .Changes in app.flags {
+		// "  4f  +178    -3": files touched, lines added, lines deleted. Empty until git has answered.
+		short :: proc(n: int, sign: string) -> string {
+			if n == 0 do return ""
+			if n >= 1_000_000 do return fmt.tprintf("%s%dM", sign, n / 1_000_000)
+			if n >= 10_000 do return fmt.tprintf("%s%dk", sign, n / 1000)
+			return fmt.tprintf("%s%d", sign, n)
+		}
+		right :: proc(sb: ^strings.Builder, room: ^int, text: string, width: int) {
+			put(sb, room, "", width - len(text))
+			put(sb, room, text, len(text))
+		}
+		stat := stat_of(c.hash)
+		strings.write_string(sb, DIM)
+		right(sb, &room, short(stat.files, ""), 4)
+		put(sb, &room, "f " if stat.files > 0 else "  ")
+		strings.write_string(sb, PLAIN)
+		fg(sb, ADDED_COLOR)
+		right(sb, &room, short(stat.added, "+"), 5)
+		fg(sb, REMOVED_COLOR)
+		right(sb, &room, short(stat.deleted, "-"), 6)
+		strings.write_string(sb, PLAIN)
+		put(sb, &room, " ")
+	}
+
 	if at == repo.head && repo.detached do draw_label(sb, &room, row_bg, "", "HEAD", HEAD_COLOR)
 	labels := repo.labels[at] or_else nil
 	for i in labels {

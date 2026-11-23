@@ -79,6 +79,9 @@ directory to look everybody up afresh.
   types (`feat`, `fix`, `docs`, ...), and their topic in italics.
 - Space pops up an overview of the selected commit: who, when, the whole
   message and the files it touched. Enter shows the full diff in git's pager.
+- `x` adds a column of what each commit changed: files touched, lines added
+  and lines deleted (for a merge: what it brought in). git works that out in
+  the background, for the commits in view.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their
@@ -136,6 +139,7 @@ them again, the last matching line wins. Patterns are tried against both
 | `src/git.odin` | reading refs and commits; forge table |
 | `src/filter.odin` | filter rules and the ref tree |
 | `src/people.odin` | user names and pictures of authors, looked up in the background |
+| `src/stats.odin` | files and lines changed per commit, asked of git in the background |
 | `src/draw.odin` | rows, labels, shortcut bar, popup |
 | `src/term.odin` | raw mode, keys, terminal queries |
 | `src/theme.odin` | colours and glyphs |
