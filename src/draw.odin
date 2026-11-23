@@ -14,6 +14,7 @@ CLEAR_EOL :: "\e[K"
 
 POPUP_BG   :: Color{38, 40, 52}
 POPUP_FG   :: Color{222, 224, 232}
+POPUP_EDGE :: Color{128, 134, 160}
 HASH_WIDTH :: 8
 NAME_WIDTH :: 16
 PERSON_WIDTH :: 2
@@ -192,7 +193,7 @@ popup_place :: proc(app: ^App) -> (p: Popup_Place, ok: bool) {
 	if len(app.tabs) == 0 do return
 	tallest := 0
 	for t in app.tabs do tallest = max(tallest, t.count) // one size for all tabs: no jumping around
-	p.width, p.height = min(app.cols - 4, 64), min(app.rows - 5, tallest)
+	p.width, p.height = min(app.cols - 4, 64), min(app.rows - 6, tallest) // leaves room for the outline
 	p.left, p.top = (app.cols - p.width) / 2 + 1, (app.rows - p.height - 3) / 2 + 1
 	// The tabs start at the first one that still leaves the current one in view.
 	p.first_tab = app.tab
@@ -214,10 +215,27 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	app.entry_top = clamp(app.entry_top, app.entry_cursor - height + 1, app.entry_cursor)
 	app.entry_top = clamp(app.entry_top, tab.first, max(tab.first + tab.count - height, tab.first))
 
-	line :: proc(sb: ^strings.Builder, y, x: int) {
-		fmt.sbprintf(sb, "\e[%d;%dH" + RESET, y, x)
+	// A row starts and ends with the outline; `edge` also puts the plain popup colours back.
+	edge :: proc(sb: ^strings.Builder, glyph: string) {
+		strings.write_string(sb, RESET)
 		bg(sb, POPUP_BG)
+		fg(sb, POPUP_EDGE)
+		strings.write_string(sb, glyph)
 		fg(sb, POPUP_FG)
+	}
+	line :: proc(sb: ^strings.Builder, y, x: int) {
+		fmt.sbprintf(sb, "\e[%d;%dH", y, x - 1)
+		edge(sb, "│")
+	}
+	horizontal := strings.repeat("─", width, context.temp_allocator)
+	for border in ([?]struct {
+			y:           int,
+			left, right: string,
+		}{{top - 1, "╭", "╮"}, {top + height + 3, "╰", "╯"}}) {
+		fmt.sbprintf(sb, "\e[%d;%dH", border.y, left - 1)
+		edge(sb, border.left)
+		edge(sb, horizontal)
+		edge(sb, border.right)
 	}
 
 	line(sb, top, left)
@@ -233,6 +251,7 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 		fg(sb, POPUP_FG)
 	}
 	put(sb, &room, "", room)
+	edge(sb, "│")
 
 	for y in 0 ..= height + 1 {
 		line(sb, top + 1 + y, left)
@@ -240,6 +259,7 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 		at := app.entry_top + y - 1
 		if y == 0 || y > height || at >= tab.first + tab.count {
 			put(sb, &room, "", room)
+			edge(sb, "│")
 			continue
 		}
 		e := app.entries[at]
@@ -260,6 +280,7 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 		put(sb, &room, e.label)
 		put(sb, &room, "/" if e.ref < 0 else "")
 		put(sb, &room, "", room)
+		edge(sb, "│")
 	}
 }
 
