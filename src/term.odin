@@ -119,6 +119,11 @@ ASK_GRAPHICS   :: "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\" // "would you take th
 ASK_CELL       :: "\e[16t" // the size of a cell in pixels: "\e[6;<height>;<width>t"
 ASK_KIND       :: "\e[c"
 
+// For a terminal that will not say how large a cell is.
+term_assume_cell :: proc(size: [2]int) {
+	asked_cell = size
+}
+
 term_ask :: proc() -> (bg: Maybe(Color), graphics, sixel: bool) {
 	os.write_string(os.stdout, ASK_BACKGROUND + ASK_GRAPHICS + ASK_CELL + ASK_KIND)
 	for !strings.contains(string(pending[:]), "\e[?") || pending[len(pending) - 1] != 'c' {

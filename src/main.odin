@@ -15,6 +15,7 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
   --unicode      draw the graph with box drawing characters
   --kitty        draw the graph with the kitty graphics protocol
   --sixel        draw the graph with sixel graphics
+  --iterm        draw the graph with iTerm2 inline images (what works on Windows)
   --print        write the whole graph to standard output and exit
   --offline      only use cached user names and pictures of authors, look nothing up
   --date-order   start sorted by date instead of clustered per branch
@@ -54,11 +55,13 @@ Backend :: enum {
 	Unicode,
 	Kitty,
 	Sixel,
+	Iterm,
 }
 backend_names := [Backend]string {
 	.Unicode = "unicode",
 	.Kitty   = "kitty",
 	.Sixel   = "sixel",
+	.Iterm   = "iterm",
 }
 
 App :: struct {
@@ -93,7 +96,7 @@ App :: struct {
 	rows, cols, cell_w, cell_h:   int,
 	bg:                           Maybe(Color),
 	images:                       map[u64]u32, // what a row looks like -> its image in the terminal
-	sixels:                       map[u64]string, // the same for sixel: -> the image itself, encoded
+	sixels:                       map[u64]string, // the same for sixel and iterm: -> the image itself, encoded
 	out:                          strings.Builder,
 	quit:                         bool,
 }
@@ -317,14 +320,18 @@ toggle_sort :: proc(app: ^App, _: int) {
 
 toggle_backend :: proc(app: ^App, _: int) {
 	if app.backends == {.Unicode} {
-		app.message = "this terminal draws no pictures, or does not report its size in pixels"
+		app.message = "this terminal did not say it draws pictures; try --kitty, --sixel or --iterm"
 		return
 	}
 	for {
 		app.backend = Backend((int(app.backend) + 1) % len(Backend))
 		if app.backend in app.backends do break
 	}
-	os.write_string(os.stdout, KITTY_UNPLACE) // nothing else takes kitty's pictures off the screen
+	// What was made for the other backend is of no use now, and kitty keeps its pictures on screen.
+	strings.builder_reset(&app.out)
+	forget_images(app, &app.out)
+	strings.write_string(&app.out, KITTY_UNPLACE)
+	os.write(os.stdout, app.out.buf[:])
 }
 
 to_head :: proc(app: ^App, _: int) {
@@ -440,6 +447,7 @@ main :: proc() {
 		case "--unicode": chosen = Backend.Unicode
 		case "--kitty":   chosen = Backend.Kitty
 		case "--sixel":   chosen = Backend.Sixel
+		case "--iterm":   chosen = Backend.Iterm
 		case "--print":   printing = true
 		case "--install", "--uninstall":
 			os.exit(0 if install(os.args[i] == "--uninstall") else 1)
@@ -478,15 +486,27 @@ main :: proc() {
 	base, graphics, sixel := term_ask()
 	app.bg = base.? or_else Color{}
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
-	// Pictures where the terminal says it can draw them (kitty's way if it has the choice),
-	// unless told otherwise. Without the size of a cell in pixels there is nothing to draw.
+	// Pictures where the terminal says it can draw them, unless told otherwise.
 	app.backends = {.Unicode}
 	if graphics do app.backends += {.Kitty}
 	if sixel do app.backends += {.Sixel}
+	if iterm_supported() do app.backends += {.Iterm}
 	if forced, is_forced := chosen.?; is_forced do app.backends += {forced}
-	if app.cell_w == 0 do app.backends = {.Unicode}
-	app.backend = chosen.? or_else (.Kitty if graphics else .Sixel if sixel else .Unicode)
-	if !(app.backend in app.backends) do app.backend = .Unicode
+	if app.cell_w == 0 {
+		// Without the size of a cell in pixels only inline images can be drawn: those are scaled
+		// to their cells by the terminal, so that a guess will do.
+		app.backends &= {.Unicode, .Iterm}
+		if .Iterm in app.backends {
+			term_assume_cell(CELL_GUESS)
+			app.rows, app.cols, app.cell_w, app.cell_h = term_size()
+		}
+	}
+	// Kitty's way if there is a choice. On Windows inline images go before sixel: the console
+	// layer there may claim sixel for itself without the terminal ever getting any.
+	preference := [?]Backend{.Kitty, .Iterm, .Sixel, .Unicode} when ODIN_OS == .Windows else [?]Backend{.Kitty, .Sixel, .Iterm, .Unicode}
+	app.backend = .Unicode
+	#reverse for b in preference do if b in app.backends do app.backend = b
+	if forced, is_forced := chosen.?; is_forced && forced in app.backends do app.backend = forced
 	load(app)
 
 	// Draws when something changed: a key, the size of the terminal, or somebody was looked up.

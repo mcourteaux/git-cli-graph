@@ -34,14 +34,18 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 - A line never changes column. Lines that do not overlap share a column, and
   a branch built on top of another's tip continues in the same column in its
   own colour.
-- Three ways to draw the graph, `m` goes round the ones the terminal has:
-  the kitty graphics protocol and sixel (one cell per column, real curves,
-  pictures of authors) and box drawing characters (two cells per column,
-  works anywhere). The program asks the terminal what it can do and prefers
-  kitty graphics, then sixel. kitty, WezTerm and Rio are tested; other terminals
-  that answer yes (Ghostty, Konsole, foot, xterm) should work too. Sixel has
-  to send every picture again with every frame, some ten times the data of
+- Four ways to draw the graph, `m` goes round the ones the terminal has: the
+  kitty graphics protocol, sixel and iTerm2 inline images (one cell per
+  column, real curves, pictures of authors) and box drawing characters (two
+  cells per column, works anywhere). The program asks the terminal what it
+  can do and prefers kitty graphics, then sixel, then inline images. kitty,
+  WezTerm and Rio are tested; other terminals that answer yes (Ghostty,
+  Konsole, foot, xterm) should work too. Sixel and inline images have to
+  send every picture again with every frame, five to ten times the data of
   kitty graphics: fine locally, noticeable over a slow connection.
+- On Windows, the console layer between a program and its terminal drops
+  kitty graphics and usually sixel too. Inline images get through, so that
+  is what is used there in the terminals known to draw them (Rio, WezTerm).
 - Ref labels as pills in the colour of their branch (the rounded ends are
   Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The
   remote branch `origin/main` is shown as `origin:main`, the remote part bold
@@ -147,6 +151,7 @@ them again, the last matching line wins. Patterns are tried against both
 | `src/graph.odin` | lines, row order, columns; box drawing cells |
 | `src/kitty.odin` | rasteriser and kitty graphics protocol |
 | `src/sixel.odin` | the same pictures encoded as sixel |
+| `src/iterm.odin` | the same pictures as iTerm2 inline images, with a small PNG writer |
 | `src/git.odin` | reading refs and commits; forge table |
 | `src/filter.odin` | filter rules and the ref tree |
 | `src/people.odin` | user names and pictures of authors, looked up in the background |

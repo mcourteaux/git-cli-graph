@@ -66,17 +66,20 @@ draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: i
 // over them afterwards wipes it out. `key` tells images apart; `pixels` may be nil if
 // `image_known`. `behind` is the colour of those cells.
 image_known :: proc(app: ^App, key: u64, behind: Color) -> bool {
-	return sixel_key(key, behind) in app.sixels if app.backend == .Sixel else key in app.images
+	return key in app.images if app.backend == .Kitty else sixel_key(key, behind) in app.sixels
 }
 sixel_key :: proc(key: u64, behind: Color) -> u64 {
 	return key ~ (u64(behind.r) << 16 | u64(behind.g) << 8 | u64(behind.b)) * 0x9e3779b97f4a7c15
 }
 image_show :: proc(app: ^App, sb: ^strings.Builder, key: u64, pixels: []u8, w, h, cells, z: int, behind: Color, shown := 0) {
 	fmt.sbprintf(sb, "\e[%dD", cells)
-	if app.backend == .Sixel {
-		// A sixel image is blended onto what is behind it, so it is a different image per colour.
+	if app.backend != .Kitty {
+		// Such an image is blended onto what is behind it, so it is a different image per colour.
 		blended := sixel_key(key, behind)
-		if !(blended in app.sixels) do app.sixels[blended] = sixel_encode(pixels, w, h, behind, app.sixels.allocator)
+		if !(blended in app.sixels) {
+			if app.backend == .Sixel do app.sixels[blended] = sixel_encode(pixels, w, h, behind, app.sixels.allocator)
+			else do app.sixels[blended] = iterm_encode(pixels, w, h, (w + app.cell_w - 1) / app.cell_w, behind, app.sixels.allocator) // as wide as it is, not as wide as its room
+		}
 		strings.write_string(sb, "\e7") // the image moves the cursor: remember where it was
 		strings.write_string(sb, app.sixels[blended])
 		strings.write_string(sb, "\e8")
