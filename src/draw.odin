@@ -71,7 +71,7 @@ image_known :: proc(app: ^App, key: u64, behind: Color) -> bool {
 sixel_key :: proc(key: u64, behind: Color) -> u64 {
 	return key ~ (u64(behind.r) << 16 | u64(behind.g) << 8 | u64(behind.b)) * 0x9e3779b97f4a7c15
 }
-image_show :: proc(app: ^App, sb: ^strings.Builder, key: u64, pixels: []u8, w, h, cells, z: int, behind: Color) {
+image_show :: proc(app: ^App, sb: ^strings.Builder, key: u64, pixels: []u8, w, h, cells, z: int, behind: Color, shown := 0) {
 	fmt.sbprintf(sb, "\e[%dD", cells)
 	if app.backend == .Sixel {
 		// A sixel image is blended onto what is behind it, so it is a different image per colour.
@@ -81,7 +81,7 @@ image_show :: proc(app: ^App, sb: ^strings.Builder, key: u64, pixels: []u8, w, h
 		strings.write_string(sb, app.sixels[blended])
 		strings.write_string(sb, "\e8")
 	} else {
-		kitty_show(sb, &app.images, key, pixels, w, h, z)
+		kitty_show(sb, &app.images, key, pixels, w, h, z, shown)
 	}
 	fmt.sbprintf(sb, "\e[%dC", cells)
 }
@@ -114,7 +114,10 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 			w, h := int(f32(len(shape.lanes) * app.cell_w) * LANE_PITCH + 0.5), app.cell_h
 			pixels: []u8
 			if !image_known(app, key, behind) do pixels = rasterize(row_strokes(shape, f32(app.cell_w), f32(app.cell_h)), w, h)
-			image_show(app, sb, key, pixels, w, h, graph_cells, GRAPH_Z, behind)
+			// Where the graph cannot go below a popup by itself, it ends where the popup begins.
+			y, c, visible := row - app.top + 1, app.cover, w
+			if app.graph_z == PICTURE_Z && y >= c.top && y <= c.bottom do visible = clamp((c.left - 1) * app.cell_w, 0, w)
+			if visible > 0 do image_show(app, sb, key, pixels, w, h, graph_cells, app.graph_z, behind, visible if visible < w else 0)
 		}
 	} else {
 		for cell in unicode_cells(shape) {

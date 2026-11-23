@@ -4,6 +4,7 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:hash"
 import "core:math/linalg"
+import "core:os"
 import "core:strings"
 
 // The graph as pixels, through the kitty graphics protocol. Every row is a small image of its
@@ -19,6 +20,18 @@ GLOW_STRENGTH :: 0.5 // its opacity right at the line
 MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
+
+// Terminals, by an environment variable and a part of its value, that put an image at GRAPH_Z
+// below the default background too, where it cannot be seen. There the graph goes just below
+// the text, like pictures, and is cut off where a popup begins.
+above_background := [?][2]string{{"TERM_PROGRAM", "rio"}}
+
+graph_z :: proc() -> int {
+	for t in above_background {
+		if value, found := os.lookup_env(t[0], context.temp_allocator); found && strings.contains(value, t[1]) do return PICTURE_Z
+	}
+	return GRAPH_Z
+}
 
 // Counts the images shown in the frame that is being drawn; `kitty_frame` starts a new one.
 @(private = "file")
@@ -175,7 +188,8 @@ round_picture :: proc(pixels: []u8, pw, ph, w, h: int) -> []u8 {
 
 // Puts an image at the cursor, sending it first if the terminal does not have it yet. Images
 // are known by `key`.
-kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels: []u8, w, h: int, z: int) {
+// `shown` > 0 shows only that many pixels of its width.
+kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels: []u8, w, h: int, z: int, shown := 0) {
 	id, known := images[key]
 	if !known {
 		id = u32(len(images)) + 1
@@ -192,7 +206,9 @@ kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels:
 	// Every time an image is shown it gets a number of its own: without one, some terminals
 	// (WezTerm) move the image instead of showing it once more.
 	placements += 1
-	fmt.sbprintf(sb, "\e_Ga=p,i=%d,p=%d,C=1,z=%d,q=2\e\\", id, placements, z)
+	fmt.sbprintf(sb, "\e_Ga=p,i=%d,p=%d,C=1,z=%d,q=2", id, placements, z)
+	if shown > 0 do fmt.sbprintf(sb, ",w=%d", shown)
+	strings.write_string(sb, "\e\\")
 }
 
 // What tells the image of one row of the graph from that of another.

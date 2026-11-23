@@ -79,6 +79,7 @@ App :: struct {
 	dragging:                     Maybe(Width),
 	drag_from, drag_width:        int, // where the drag started, and the width at that time
 	backend:                      Backend,
+	graph_z:                      int, // how far below the text this terminal wants the graph
 	backends:                     bit_set[Backend], // what this terminal can do; `m` goes round them
 	cursor, top:                  int,
 	popup:                        bool,
@@ -459,6 +460,7 @@ main :: proc() {
 
 	term_enter()
 	defer term_leave()
+	app.graph_z = graph_z()
 	base, graphics, sixel := term_ask()
 	app.bg = base.? or_else Color{}
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()

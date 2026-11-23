@@ -33,7 +33,7 @@ is not a terminal (or with `--print`) the whole graph is written out once.
   the kitty graphics protocol and sixel (one cell per column, real curves,
   pictures of authors) and box drawing characters (two cells per column,
   works anywhere). The program asks the terminal what it can do and prefers
-  kitty graphics, then sixel. kitty and WezTerm are tested; other terminals
+  kitty graphics, then sixel. kitty, WezTerm and Rio are tested; other terminals
   that answer yes (Ghostty, Konsole, foot, xterm) should work too. Sixel has
   to send every picture again with every frame, some ten times the data of
   kitty graphics: fine locally, noticeable over a slow connection.
