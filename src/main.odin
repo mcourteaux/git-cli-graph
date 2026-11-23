@@ -24,7 +24,7 @@ Flag :: enum {
 	Hash,
 	Author,
 	Date,
-	Main_Lane, // nothing shares the column of main/master
+	Main_Lane, // nothing shares the columns of main/master and dev
 }
 Backend :: enum {
 	Unicode,
@@ -74,7 +74,7 @@ main_keys := [?]Binding {
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
 	{"d", "d", "Date", toggle_flag, int(Flag.Date), flag_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
-	{"l", "l", "Main lane", toggle_flag, int(Flag.Main_Lane), flag_state},
+	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
 	{"e", "e", "Edit", edit_filter, 0, nil},
 	{"y", "y", "Copy hash", copy, 0, nil},

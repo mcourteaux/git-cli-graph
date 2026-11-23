@@ -128,6 +128,21 @@ cases := []Case {
 `,
 	},
 	{
+		"...and so does what sits on top of dev, which has the second column",
+		{"f1 d2", "x1 m2", "d2 d1", "d1 m1", "m2 m1", "m1"},
+		{"m2=main", "d2=dev", "f1=feat", "x1=x"},
+		.Cluster,
+		true,
+		`
+    ● x1
+●───╯ m2
+│   ● f1
+│ ●─╯ d2
+│ ● d1
+●─╯ m1
+`,
+	},
+	{
 		"criss-cross merges: the edge that cannot drop into a line gets a column of its own",
 		{"a3 a2 b2", "b3 b2 a2", "a2 a1", "b2 b1", "b1 a1", "a1"},
 		{"a3=main", "b3=other"},
