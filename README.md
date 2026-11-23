@@ -11,6 +11,11 @@ always one straight vertical line.
     ./build.sh            # needs the Odin compiler; produces ./git-kitty-graph
     odin test tests       # the layout and filter tests
 
+To have it as `git graph`, put the binary on your `PATH` and add an alias:
+
+    ln -s "$PWD/git-kitty-graph" ~/.local/bin/
+    git config --global alias.graph '!git-kitty-graph'
+
 Run `git-kitty-graph` inside a repository. With the binary on your `PATH`,
 `git kitty-graph` works too. `--help` lists the few options; when the output
 is not a terminal (or with `--print`) the whole graph is written out once.

@@ -399,6 +399,7 @@ main :: proc() {
 		case "--unicode": app.backend = .Unicode
 		case "--kitty":   app.backend = .Kitty
 		case "--print":   printing = true
+		case "--all": // what this shows anyway; accepted for those used to "git log --graph --all"
 		case "--offline": offline = true
 		case "--date-order": app.sort = .Chronological
 		case "-n":
