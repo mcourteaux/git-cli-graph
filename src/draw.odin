@@ -131,21 +131,19 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 	strings.write_string(sb, CLEAR_EOL)
 }
 
-// A ref as a badge in the colour of its branch. The remote it lives on, if any, is set apart in
+// A ref as a pill in the colour of its branch. The remote it lives on, if any, is set apart in
 // a colour of its own, so that "origin/x" never looks like a branch called "origin/x".
 draw_label :: proc(sb: ^strings.Builder, room: ^int, remote, name: string, color: Color, mark := "") {
+	fg(sb, REMOTE_COLOR if remote != "" else color)
+	put(sb, room, PILL_LEFT)
 	strings.write_string(sb, "\e[7m") // inverse: the row's background shows through as the text
-	if remote != "" {
-		fg(sb, REMOTE_COLOR)
-		put(sb, room, " ")
-		put(sb, room, remote)
-	}
+	put(sb, room, remote)
 	fg(sb, color)
-	put(sb, room, "" if remote != "" else " ")
 	put(sb, room, mark)
 	put(sb, room, name)
-	put(sb, room, " ")
-	strings.write_string(sb, "\e[27m" + PLAIN)
+	strings.write_string(sb, "\e[27m")
+	put(sb, room, PILL_RIGHT)
+	strings.write_string(sb, PLAIN)
 	put(sb, room, " ")
 }
 

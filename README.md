@@ -28,7 +28,8 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 - Two ways to draw the graph, `m` switches: the kitty graphics protocol (one
   cell per column, real curves; the default in kitty, ghostty and WezTerm)
   and box drawing characters (two cells per column, works anywhere).
-- Ref labels in the colour of their branch. The remote part of `origin/main`
+- Ref labels as pills in the colour of their branch (the rounded ends are
+  Powerline glyphs: built into kitty, elsewhere they need a Nerd Font). The remote part of `origin/main`
   has its own colour, so a remote `mcourteaux` and a branch prefix
   `mcourteaux/` are never confused.
 - Behind every commit are its author and the people in its `Co-authored-by`
