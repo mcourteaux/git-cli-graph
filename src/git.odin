@@ -1,5 +1,6 @@
 package gkg
 
+import "core:c/libc"
 import "core:fmt"
 import "core:net"
 import "core:os"
@@ -51,6 +52,7 @@ Repo :: struct {
 	labels:        map[int][dynamic]int, // commit -> the refs pointing at it
 	tips:          []Tip,
 	head:          int, // commit of HEAD, or -1
+	today:         string, // "2026-11-23", in the same local time as the dates of the commits
 	detached:      bool,
 	forge:         ^Forge,
 	host, project: string,
@@ -106,12 +108,16 @@ repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
 
 	// The history of everything that is not filtered out.
 	args := make([dynamic]string, context.temp_allocator)
-	append(&args, "log", "--date-order", "--format=%H%x1f%P%x1f%ct%x1f%cs%x1f%an%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
+	append(&args, "log", "--date-order", "--date=format-local:%Y-%m-%d %H:%M", "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%an%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
 	head, has_head := git("rev-parse", "-q", "--verify", "HEAD")
 	if has_head do append(&args, head)
 	for ref in refs do if !ref.hidden do append(&args, ref.hash)
 	log: string
-	if len(args) > 5 do log, _ = git(..args[:])
+	if len(args) > 6 do log, _ = git(..args[:])
+
+	now := libc.time(nil)
+	today := make([]u8, 11)
+	r.today = string(today[:libc.strftime(raw_data(today), len(today), "%Y-%m-%d", libc.localtime(&now))])
 
 	records := strings.split(log, "\x1e")
 	commits := make([dynamic]Commit, 0, len(records))

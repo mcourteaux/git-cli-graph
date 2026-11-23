@@ -99,9 +99,14 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		put(sb, &room, " ")
 	}
 	strings.write_string(sb, PLAIN)
-	if .Date in app.flags {
+	if app.date != .Off && len(c.date) == len("2026-11-23 14:05") {
+		day, time := c.date[:10], c.date[11:]
 		strings.write_string(sb, DIM)
-		put(sb, &room, c.date, len(c.date) + 1)
+		switch {
+		case app.date == .Full:  put(sb, &room, c.date, len(c.date) + 1)
+		case day == repo.today:  put(sb, &room, "", len(day) - len(time)); put(sb, &room, time, len(time) + 1)
+		case:                    put(sb, &room, day, len(day) + 1)
+		}
 		strings.write_string(sb, PLAIN)
 	}
 	if .Author in app.flags {

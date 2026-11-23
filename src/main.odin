@@ -23,7 +23,6 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
 Flag :: enum {
 	Hash,
 	Author,
-	Date,
 	Main_Lane, // nothing shares the columns of main/master and dev
 }
 // The columns whose width can be set, by dragging their right edge.
@@ -34,6 +33,17 @@ Width :: enum {
 width_limits := [Width][2]int {
 	.Hash_Width  = {4, 40},
 	.Names_Width = {4, 60},
+}
+
+Date_Mode :: enum {
+	Off,
+	Full, // date and time
+	Smart, // the time for commits of today, the date for older ones
+}
+date_names := [Date_Mode]string {
+	.Off   = "off",
+	.Full  = "full",
+	.Smart = "short",
 }
 
 Backend :: enum {
@@ -53,6 +63,7 @@ App :: struct {
 	limit:                        int,
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
+	date:                         Date_Mode,
 	widths:                       [Width]int,
 	edges:                        [Width]int, // the screen column right behind each, 0 when not shown
 	dragging:                     Maybe(Width),
@@ -91,7 +102,7 @@ main_keys := [?]Binding {
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
 	{"a", "a", "Author", toggle_flag, int(Flag.Author), flag_state},
-	{"d", "d", "Date", toggle_flag, int(Flag.Date), flag_state},
+	{"d", "d", "Date", cycle_date, 0, date_state},
 	{"m", "m", "Graph", toggle_backend, 0, backend_state},
 	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
@@ -179,7 +190,7 @@ toggle_flag :: proc(app: ^App, flag: int) {
 	if Flag(flag) == .Main_Lane do layout(app, selected(app))
 }
 
-// The flags that are on, by name, one per line, and "name width" for the columns.
+// The flags that are on, by name, one per line, "name width" for the columns, and "Date mode".
 SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config
 
 settings_path :: proc() -> string {
@@ -197,6 +208,8 @@ settings_load :: proc(app: ^App) {
 		f := strings.fields(line, context.temp_allocator)
 		if len(f) == 1 {
 			if flag, ok := reflect.enum_from_name(Flag, f[0]); ok do app.flags += {flag}
+		} else if len(f) == 2 && f[0] == "Date" {
+			app.date = reflect.enum_from_name(Date_Mode, f[1]) or_else app.date
 		} else if len(f) == 2 {
 			w := reflect.enum_from_name(Width, f[0]) or_continue
 			app.widths[w] = clamp(strconv.parse_int(f[1]) or_else app.widths[w], width_limits[w][0], width_limits[w][1])
@@ -210,7 +223,13 @@ settings_save :: proc(app: ^App) {
 	sb := strings.builder_make(context.temp_allocator)
 	for flag in app.flags do fmt.sbprintln(&sb, flag)
 	for width, w in app.widths do fmt.sbprintln(&sb, w, width)
+	fmt.sbprintln(&sb, "Date", app.date)
 	_ = os.write_entire_file(path, sb.buf[:])
+}
+date_state :: proc(app: ^App, _: int) -> (string, bool) {return date_names[app.date], app.date != .Off}
+cycle_date :: proc(app: ^App, _: int) {
+	app.date = Date_Mode((int(app.date) + 1) % len(Date_Mode))
+	settings_save(app)
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
 sort_state :: proc(app: ^App, _: int) -> (string, bool) {return "branch" if app.sort == .Cluster else "date", true}
@@ -314,7 +333,7 @@ layout :: proc(app: ^App, keep: string) {
 
 main :: proc() {
 	app := new(App)
-	app.limit, app.flags = 20000, {.Hash, .Author, .Date}
+	app.limit, app.flags, app.date = 20000, {.Hash, .Author}, .Smart
 	app.widths = {.Hash_Width = 8, .Names_Width = 16}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)

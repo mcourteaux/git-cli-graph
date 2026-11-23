@@ -56,9 +56,11 @@ directory to look everybody up afresh.
 - `l` gives the fixed branches a column to themselves: the first for
   `main`/`master`, the second for `dev`/`develop` when there is one. A
   branch that continues on top of them then first moves out to a lane of its
-  own. This and the hash, author and date toggles are remembered in
+  own. This and the hash, author and date settings are remembered in
   `~/.config/git-kitty-graph/settings`.
 
+- `d` cycles the date column: off, date and time, or short (the time for
+  commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their
   right edge with the mouse. The widths are remembered with the other
   settings (`Hash_Width 12`, `Names_Width 24` in the settings file).
