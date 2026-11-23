@@ -90,17 +90,13 @@ row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 	if s.merge do append(&strokes, Stroke{kind = .Ring, a = center, r = dot - half, half = half, color = s.color})
 	else do append(&strokes, Stroke{kind = .Disc, a = center, r = dot, color = s.color})
 
-	// The branches everybody looks for glow: each of their strokes lies on a halo of itself.
-	drawing := make([dynamic]Stroke, context.temp_allocator)
-	for stroke in strokes {
-		if !stroke.erase && is_fixed_color(stroke.color) {
-			halo := stroke
-			halo.glow = w * GLOW_REACH
-			append(&drawing, halo)
-		}
-		append(&drawing, stroke)
+	// The branches everybody looks for glow: each of their strokes also casts a halo.
+	for stroke in strokes[:] do if !stroke.erase && is_fixed_color(stroke.color) {
+		halo := stroke
+		halo.glow = w * GLOW_REACH
+		append(&strokes, halo)
 	}
-	return drawing[:]
+	return strokes[:]
 }
 
 distance :: proc(s: Stroke, p: [2]f32) -> f32 {
@@ -121,24 +117,38 @@ distance :: proc(s: Stroke, p: [2]f32) -> f32 {
 	return max(f32)
 }
 
-// Anti-aliased RGBA (not premultiplied) by coverage from the distance to each stroke.
+// Anti-aliased RGBA (not premultiplied) by coverage from the distance to each stroke. The halos
+// form one layer below all the rest, in which overlapping halos do not add up: a pixel takes
+// the strongest one. That keeps the glow even where strokes meet.
 rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
 	pixels := make([]u8, w * h * 4, context.temp_allocator)
+	glow := make([]f32, w * h, context.temp_allocator)
+	glow_color := make([]Color, w * h, context.temp_allocator)
 	for s in strokes {
 		for y in 0 ..< h do for x in 0 ..< w {
+			at := y * w + x
 			away := distance(s, {f32(x) + 0.5, f32(y) + 0.5}) - s.half
-			cover := clamp(0.5 - away, 0, 1)
 			if s.glow > 0 {
 				fade := 1 - clamp(away / s.glow, 0, 1)
-				cover = GLOW_STRENGTH * fade * fade
+				if strength := GLOW_STRENGTH * fade * fade; strength > glow[at] do glow[at], glow_color[at] = strength, s.color
+				continue
 			}
+			cover := clamp(0.5 - away, 0, 1)
 			if cover == 0 do continue
-			px := pixels[(y * w + x) * 4:][:4]
+			px := pixels[at * 4:][:4]
 			below := f32(px[3]) / 255 * (1 - cover)
 			alpha := below if s.erase else below + cover
 			if !s.erase do for i in 0 ..< 3 do px[i] = u8((f32(s.color[i]) * cover + f32(px[i]) * below) / alpha)
 			px[3] = u8(alpha * 255)
 		}
+	}
+	for strength, at in glow {
+		if strength == 0 do continue
+		px := pixels[at * 4:][:4]
+		above := f32(px[3]) / 255
+		below := strength * (1 - above)
+		for i in 0 ..< 3 do px[i] = u8((f32(px[i]) * above + f32(glow_color[at][i]) * below) / (above + below))
+		px[3] = u8((above + below) * 255)
 	}
 	return pixels
 }
