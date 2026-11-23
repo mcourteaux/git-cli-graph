@@ -79,6 +79,7 @@ Repo :: struct {
 	commits:       []Commit, // in git's date order
 	labels:        map[int][dynamic]int, // commit -> the refs pointing at it
 	tips:          []Tip,
+	addresses:     map[string][dynamic]string, // full name -> the addresses it commits under
 	head:          int, // commit of HEAD, or -1
 	today:         string, // "2026-11-23", in the same local time as the dates of the commits
 	detached:      bool,
@@ -161,6 +162,13 @@ repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
 		for co in strings.split(f[6], "\x1d", context.temp_allocator) { 	// "Name <address>"
 			open, close := strings.index_byte(co, '<'), strings.last_index_byte(co, '>')
 			if open >= 0 && close > open do append(&authors, Author{strings.trim_space(co[:open]), co[open + 1:close]})
+		}
+		for a in authors {
+			// Only full names: "root" or "Alex" can be anybody.
+			if !strings.contains_rune(a.name, ' ') do continue
+			if !(a.name in r.addresses) do r.addresses[a.name] = {}
+			known := &r.addresses[a.name]
+			if !slice.contains(known[:], a.email) do append(known, a.email)
 		}
 		append(&commits, Commit{hash = f[0], time = time, date = f[3], authors = authors[:], subject = f[7]})
 		append(&parents, f[1])

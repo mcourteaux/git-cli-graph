@@ -1,7 +1,6 @@
 package gkg
 
 import "core:fmt"
-import "core:hash"
 import "core:os"
 import "core:strings"
 import "core:unicode"
@@ -50,22 +49,23 @@ link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
 // Two cells for a person, linked to where they are online: their picture, round, where pictures
 // can be drawn and there is one, else the icon of the forge.
 draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author, y: int) {
-	person := person_of(a.email)
+	person := person_behind(&app.repo, a)
 	url := author_url(&app.repo, a, person.login)
 	icon := app.repo.forge.icon if app.repo.forge != nil else ""
 	if _, tool := assistant(a.email); tool || strings.has_suffix(a.name, BOT) do icon = ROBOT
 	// A picture would show through a popup, so the ones below a popup are left out.
 	x, c := app.cols - room^ + 1, app.cover
 	covered := y >= c.top && y <= c.bottom && x + PERSON_WIDTH > c.left && x <= c.right
-	if !covered && room^ >= PERSON_WIDTH && draw_picture(app, sb, a.email, person) do icon = ""
+	if !covered && room^ >= PERSON_WIDTH && draw_picture(app, sb, person) do icon = ""
 	link(sb, room, url, icon, PERSON_WIDTH)
 }
 
 // Puts the picture of a person at the cursor, PERSON_WIDTH cells wide, if there is one and
 // pictures can be drawn. The cursor stays where it is.
-draw_picture :: proc(app: ^App, sb: ^strings.Builder, email: string, person: Person) -> bool {
+draw_picture :: proc(app: ^App, sb: ^strings.Builder, person: Person) -> bool {
 	if app.backend != .Kitty || person.pixels == nil do return false
-	key := hash.fnv64a(transmute([]byte)email, seed = 0x9e3779b97f4a7c15)
+	// A picture is known to the terminal by where its pixels are: they never move.
+	key := u64(uintptr(raw_data(person.pixels))) ~ 0x9e3779b97f4a7c15
 	w, h := PERSON_WIDTH * app.cell_w, app.cell_h
 	pixels: []u8
 	if !(key in app.images) do pixels = round_picture(person.pixels, person.width, person.height, w, h)
@@ -302,7 +302,7 @@ draw_overview :: proc(app: ^App, sb: ^strings.Builder) {
 			name := strings.index(text, label) + len(label)
 			put(sb, &room, text[:name])
 			if app.backend == .Kitty && room >= PERSON_WIDTH + 1 {
-				draw_picture(app, sb, text[open + 1:close], person_of(text[open + 1:close]))
+				draw_picture(app, sb, person_behind(&app.repo, {strings.trim_space(text[name:open]), text[open + 1:close]}))
 				put(sb, &room, "", PERSON_WIDTH + 1)
 			}
 			text, bar = text[name:], -1

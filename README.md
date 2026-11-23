@@ -48,6 +48,10 @@ account even when the address is private. Pictures come from GitHub, or
 else from Gravatar, and are drawn round with a pixel of air around them. This happens
 in the background, a few people at a time, through `curl`, and everything found (or not found) is
 kept in `~/.cache/git-kitty-graph`, so each address is asked for once.
+People commit under several addresses, and GitHub does not know all of
+them. For an address that leads nowhere, another address that the very same
+full name commits under in the repository is tried.
+
 Coding assistants and bots get a face too, from the `assistants` table in
 `src/git.odin`: those that sign with an address of their own (Claude,
 Gemini, Cursor, Aider, Amp) by the GitHub account that stands for them, and

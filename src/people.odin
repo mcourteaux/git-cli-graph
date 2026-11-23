@@ -27,6 +27,7 @@ Person :: struct {
 	login:         string, // user name on the forge, "" when unknown
 	pixels:        []u8, // RGBA picture, nil when there is none (yet)
 	width, height: int,
+	looked_up:     bool, // false while still being looked up
 }
 
 CACHE_DIR      :: "git-kitty-graph" // below $XDG_CACHE_HOME or ~/.cache
@@ -100,6 +101,19 @@ people_progress :: proc() -> (busy: bool, found: int) {
 	waiting := time.diff(time.now(), state.api_ready) > 0
 	for e in state.wanted do if !(waiting && needs_search(e)) do busy = true
 	return busy || state.busy > 0, state.found
+}
+
+// The person behind an author. People use several addresses, and the forge does not know all
+// of them: for an address that leads nowhere, another one that the very same name commits
+// under in this repository is tried.
+person_behind :: proc(repo: ^Repo, a: Author) -> Person {
+	p := person_of(a.email)
+	if !p.looked_up || p.login != "" || p.pixels != nil do return p
+	addresses := repo.addresses[a.name] or_else nil
+	for other in addresses {
+		if q := person_of(other); q.login != "" || q.pixels != nil do return q
+	}
+	return p
 }
 
 // "<id><separator><user>@<noreply>" and "<user>@<noreply>" give the user name away.
@@ -253,5 +267,6 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 			to[3] = sample(from, img.channels - 1, size) if img.channels % 2 == 0 else 255
 		}
 	}
+	p.looked_up = true
 	return p, true
 }
