@@ -17,6 +17,8 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
   --print        write the whole graph to standard output and exit
   --offline      only use cached user names and pictures of authors, look nothing up
   --date-order   start sorted by date instead of clustered per branch
+  --install      make this "git graph": link it into ~/.local/bin and set the git alias
+  --uninstall    undo that
   --help         show this
 `
 
@@ -399,6 +401,8 @@ main :: proc() {
 		case "--unicode": app.backend = .Unicode
 		case "--kitty":   app.backend = .Kitty
 		case "--print":   printing = true
+		case "--install", "--uninstall":
+			os.exit(0 if install(os.args[i] == "--uninstall") else 1)
 		case "--all": // what this shows anyway; accepted for those used to "git log --graph --all"
 		case "--offline": offline = true
 		case "--date-order": app.sort = .Chronological
