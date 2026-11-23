@@ -143,23 +143,51 @@ draw_bar :: proc(app: ^App, sb: ^strings.Builder) {
 	strings.write_string(sb, CLEAR_EOL)
 }
 
-// The ref tree with a mark per entry: shown, hidden, or some of each.
+// One tab of the ref tree, with a mark per entry: shown, hidden, or some of each.
 draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	marks := [?]string{"[x] ", "[ ] ", "[~] "}
-	width := min(app.cols - 4, 64)
-	height := min(app.rows - 4, len(app.entries))
+	if len(app.tabs) == 0 do return
+	tab := app.tabs[app.tab]
+	tallest := 0
+	for t in app.tabs do tallest = max(tallest, t.count) // one size for all tabs: no jumping around
+	width, height := min(app.cols - 4, 64), min(app.rows - 5, tallest)
 	if width < 12 || height < 1 do return
 	app.entry_top = clamp(app.entry_top, app.entry_cursor - height + 1, app.entry_cursor)
-	left, top := (app.cols - width) / 2 + 1, (app.rows - height - 2) / 2 + 1
+	app.entry_top = clamp(app.entry_top, tab.first, max(tab.first + tab.count - height, tab.first))
+	left, top := (app.cols - width) / 2 + 1, (app.rows - height - 3) / 2 + 1
 
-	for y in -1 ..= height {
-		fmt.sbprintf(sb, "\e[%d;%dH" + RESET, top + 1 + y, left)
+	line :: proc(sb: ^strings.Builder, y, x: int) {
+		fmt.sbprintf(sb, "\e[%d;%dH" + RESET, y, x)
 		bg(sb, POPUP_BG)
 		fg(sb, POPUP_FG)
-		room := width
-		at := app.entry_top + y
-		if y < 0 || y == height {
-			put(sb, &room, "  Show branches (hidden ones are stored as rules)" if y < 0 else "", width)
+	}
+
+	// The tabs, starting at the first one that still leaves the current one in view.
+	line(sb, top, left)
+	room := width
+	from, needed := app.tab, len(tab.label) + 3
+	for from > 0 && needed + len(app.tabs[from - 1].label) + 2 <= width {
+		from -= 1
+		needed += len(app.tabs[from].label) + 2
+	}
+	put(sb, &room, " ")
+	for t, i in app.tabs[from:] {
+		if t.kind == .Remote do fg(sb, REMOTE_COLOR)
+		if from + i == app.tab do strings.write_string(sb, BOLD + "\e[7m")
+		put(sb, &room, " ")
+		put(sb, &room, t.label)
+		put(sb, &room, " ")
+		strings.write_string(sb, "\e[22;27m")
+		fg(sb, POPUP_FG)
+	}
+	put(sb, &room, "", room)
+
+	for y in 0 ..= height + 1 {
+		line(sb, top + 1 + y, left)
+		room = width
+		at := app.entry_top + y - 1
+		if y == 0 || y > height || at >= tab.first + tab.count {
+			put(sb, &room, "", room)
 			continue
 		}
 		e := app.entries[at]
@@ -178,7 +206,7 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 			strings.write_string(sb, BOLD)
 		}
 		put(sb, &room, e.label)
-		put(sb, &room, "/  (remote)" if e.kind == .Remote && e.depth == 0 else "/" if e.ref < 0 else "")
+		put(sb, &room, "/" if e.ref < 0 else "")
 		put(sb, &room, "", room)
 	}
 }

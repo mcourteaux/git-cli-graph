@@ -35,6 +35,8 @@ App :: struct {
 	repo:                         Repo,
 	graph:                        Graph,
 	entries:                      []Entry,
+	tabs:                         []Tab,
+	tab:                          int,
 	limit:                        int,
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
@@ -85,6 +87,8 @@ popup_keys := [?]Binding {
 	{PGDN, "", "", page, 1, nil},
 	{HOME + "g", "", "", move, min(int) / 2, nil},
 	{END + "G", "", "", move, max(int) / 2, nil},
+	{LEFT + BACKTAB + "h", "", "", switch_tab, -1, nil},
+	{RIGHT + TAB + "l", "Tab", "Next tab", switch_tab, 1, nil},
 	{" " + ENTER, "Space", "Show/hide", toggle_entry, 0, nil},
 	{"e", "e", "Edit as text", edit_filter, 0, nil},
 	{"f" + ESC + "q", "Esc", "Close", toggle_popup, 0, nil},
@@ -92,12 +96,20 @@ popup_keys := [?]Binding {
 }
 
 move :: proc(app: ^App, by: int) {
-	if app.popup do app.entry_cursor = clamp(app.entry_cursor + by, 0, max(len(app.entries) - 1, 0))
-	else do app.cursor = clamp(app.cursor + by, 0, max(len(app.graph.order) - 1, 0))
+	if app.popup {
+		if len(app.tabs) == 0 do return
+		tab := app.tabs[app.tab]
+		app.entry_cursor = clamp(app.entry_cursor + by, tab.first, tab.first + tab.count - 1)
+	} else do app.cursor = clamp(app.cursor + by, 0, max(len(app.graph.order) - 1, 0))
 }
 page :: proc(app: ^App, by: int) {move(app, by * max(app.rows - 3, 1))}
 quit :: proc(app: ^App, _: int) {app.quit = true}
 reload :: proc(app: ^App, _: int) {load(app)}
+switch_tab :: proc(app: ^App, by: int) {
+	if len(app.tabs) == 0 do return
+	app.tab = (app.tab + by + len(app.tabs)) % len(app.tabs)
+	app.entry_cursor, app.entry_top = app.tabs[app.tab].first, app.tabs[app.tab].first
+}
 toggle_popup :: proc(app: ^App, _: int) {app.popup = !app.popup}
 toggle_flag :: proc(app: ^App, flag: int) {app.flags ~= {Flag(flag)}}
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
@@ -179,7 +191,12 @@ load :: proc(app: ^App) {
 	app.rules = filter_load(app.filter_path)
 	app.repo = repo_load(app.rules[:], app.limit)
 	app.entries = filter_entries(app.repo.refs)
-	app.entry_cursor = min(app.entry_cursor, max(len(app.entries) - 1, 0))
+	app.tabs = filter_tabs(app.entries)
+	app.tab = clamp(app.tab, 0, max(len(app.tabs) - 1, 0))
+	if len(app.tabs) > 0 {
+		tab := app.tabs[app.tab]
+		app.entry_cursor = clamp(app.entry_cursor, tab.first, tab.first + tab.count - 1)
+	}
 	if len(app.repo.commits) == app.limit do app.message = fmt.aprintf("showing the newest %d commits (-n for more)", app.limit)
 	layout(app, keep)
 }

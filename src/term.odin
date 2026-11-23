@@ -23,12 +23,17 @@ HOME  :: ""
 END   :: ""
 ENTER :: ""
 ESC   :: ""
+LEFT  :: "\uE008"
+RIGHT :: "\uE009"
+BACKTAB :: "\uE00A"
+TAB   :: "\t"
 
 Key_Sequence :: struct {
 	bytes, key: string,
 }
 key_sequences := [?]Key_Sequence {
 	{"\e[A", UP}, {"\eOA", UP}, {"\e[B", DOWN}, {"\eOB", DOWN},
+	{"\e[D", LEFT}, {"\eOD", LEFT}, {"\e[C", RIGHT}, {"\eOC", RIGHT}, {"\e[Z", BACKTAB},
 	{"\e[5~", PGUP}, {"\e[6~", PGDN},
 	{"\e[H", HOME}, {"\eOH", HOME}, {"\e[1~", HOME},
 	{"\e[F", END}, {"\eOF", END}, {"\e[4~", END},

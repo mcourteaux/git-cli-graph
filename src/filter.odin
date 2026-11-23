@@ -108,6 +108,25 @@ filter_entries :: proc(refs: []Ref) -> []Entry {
 	return entries[:]
 }
 
+// The popup shows one tab at a time: the local branches, every remote, the tags. A tab is a
+// run of entries; that of a remote starts with the remote itself, so it can be hidden as a whole.
+Tab :: struct {
+	kind:         Ref_Kind,
+	label:        string,
+	first, count: int,
+}
+
+filter_tabs :: proc(entries: []Entry) -> []Tab {
+	tabs: [dynamic]Tab
+	for e, i in entries {
+		if e.depth == 0 && (e.kind != .Head || len(tabs) == 0) {
+			append(&tabs, Tab{e.kind, "local" if e.kind == .Head else e.label, i, 0})
+		}
+		tabs[len(tabs) - 1].count += 1
+	}
+	return tabs[:]
+}
+
 // How many of the refs below an entry are hidden, and how many there are.
 entry_state :: proc(refs: []Ref, e: Entry) -> (hidden, total: int) {
 	for ref in refs[e.first:] {

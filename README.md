@@ -39,8 +39,10 @@ page up/down, home/end, the mouse wheel).
 
 ## Filtering branches
 
-`f` opens the tree of branches, remotes and tags, split at every `/`; space
-shows or hides an entry with everything below it. The result is stored as
+`f` opens the branches as a tree, split at every `/`, on one tab for the
+local branches, one per remote, and one for tags (tab / shift-tab or the
+left and right arrows switch). Space shows or hides an entry with everything
+below it; the first entry of a remote's tab is the remote as a whole. The result is stored as
 plain text in `.git/kitty-graph-filter`, which `e` opens in `$VISUAL` /
 `$EDITOR`. It reads like a `.gitignore`:
 
