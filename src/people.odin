@@ -30,7 +30,7 @@ Person :: struct {
 	looked_up:     bool, // false while still being looked up
 }
 
-CACHE_DIR      :: "git-kitty-graph" // below $XDG_CACHE_HOME or ~/.cache
+CACHE_DIR      :: "git-kitty-graph" // below $XDG_CACHE_HOME or ~/.cache (Windows: %LOCALAPPDATA%)
 GRAVATAR       :: "https://gravatar.com/avatar/%s?s=64&d=404"
 TOKEN_VARS     :: [?]string{"GH_TOKEN", "GITHUB_TOKEN"} // lift the search limit from 10 to 30 a minute
 API_PAUSE      :: 60 * time.Second // after the forge says we ask too much
@@ -65,9 +65,7 @@ people_start :: proc(repo: ^Repo, offline: bool) {
 	state.logins = make(map[string]string, os.heap_allocator())
 	state.wanted = make([dynamic]string, os.heap_allocator())
 	context.allocator = os.heap_allocator()
-	base := os.get_env("XDG_CACHE_HOME", context.allocator)
-	if base == "" do base = strings.concatenate({os.get_env("HOME", context.allocator), "/.cache"})
-	state.dir = strings.concatenate({base, "/", CACHE_DIR})
+	state.dir = strings.concatenate({user_dir("XDG_CACHE_HOME", ".cache", "LOCALAPPDATA", context.allocator), "/", CACHE_DIR})
 	if os.make_directory_all(strings.concatenate({state.dir, "/pictures"})) != nil && !os.exists(state.dir) do return
 	state.forge, state.host, state.project = repo.forge, strings.clone(repo.host), strings.clone(repo.project)
 	for name in TOKEN_VARS do if state.token == "" do state.token = os.get_env(name, context.allocator)

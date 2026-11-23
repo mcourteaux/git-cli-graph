@@ -11,6 +11,11 @@ always one straight vertical line.
     ./build.sh            # needs the Odin compiler; produces ./git-kitty-graph
     odin test tests       # the layout and filter tests
 
+For Windows: `build.bat` there, or `./build-windows.sh` to cross-build
+`git-kitty-graph.exe` from Linux (needs zig for linking). It wants a terminal
+that speaks escape sequences (Windows Terminal, WezTerm); settings and the
+cache go to `%APPDATA%` and `%LOCALAPPDATA%`.
+
 `./git-kitty-graph --install` makes it `git graph`: it links the binary into
 `~/.local/bin` and sets the git alias `graph`. An alias `graph` you already
 had is kept as `git graph-log`; `--uninstall` puts everything back.
@@ -147,7 +152,7 @@ them again, the last matching line wins. Patterns are tried against both
 | `src/people.odin` | user names and pictures of authors, looked up in the background |
 | `src/stats.odin` | files and lines changed per commit, asked of git in the background |
 | `src/draw.odin` | rows, labels, shortcut bar, popup |
-| `src/term.odin` | raw mode, keys, terminal queries |
+| `src/term.odin` | keys, terminal queries (`term_posix.odin`, `term_windows.odin`: raw mode, size, input) |
 | `src/theme.odin` | colours and glyphs |
 | `src/main.odin` | state, the key tables, the main loop |
 

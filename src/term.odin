@@ -1,17 +1,9 @@
 package gkg
 
-import "core:c"
 import "core:os"
 import "core:strconv"
 import "core:strings"
-import "core:sys/posix"
 import "core:unicode/utf8"
-
-foreign import libc "system:c"
-foreign libc {
-	ioctl :: proc(fd: c.int, request: c.ulong, #c_vararg args: ..any) -> c.int ---
-}
-TIOCGWINSZ :: 0x5413 when ODIN_OS == .Linux else 0x40087468
 
 // Keys without a character of their own live in the private use area, so that a set of keys
 // can be written as a string.
@@ -53,44 +45,35 @@ mouse: [2]int
 mouse_buttons := [?]Key_Sequence{{"0M", CLICK}, {"32M", DRAG}, {"0m", RELEASE}, {"64M", WHEEL_UP}, {"65M", WHEEL_DOWN}}
 
 @(private = "file")
-saved: posix.termios
-@(private = "file")
 pending: [dynamic]byte
+// The size of a cell in pixels as the terminal says it is, for when the system does not know.
+@(private = "file")
+asked_cell: [2]int
 
 term_enter :: proc() {
 	// Input outlives every reload, so it must not live in the arena that a reload empties.
 	if pending.allocator.procedure == nil do pending = make([dynamic]byte, os.heap_allocator())
-	posix.tcgetattr(posix.STDIN_FILENO, &saved)
-	raw := saved
-	raw.c_lflag -= {.ICANON, .ECHO, .ISIG, .IEXTEN}
-	raw.c_iflag -= {.IXON, .ICRNL}
-	raw.c_cc[.VMIN], raw.c_cc[.VTIME] = 1, 0
-	posix.tcsetattr(posix.STDIN_FILENO, .TCSAFLUSH, &raw)
+	os_raw(true)
 	os.write_string(os.stdout, SCREEN_ON)
 }
 
 term_leave :: proc() {
 	os.write_string(os.stdout, SCREEN_OFF)
-	posix.tcsetattr(posix.STDIN_FILENO, .TCSAFLUSH, &saved)
+	os_raw(false)
 }
 
-// Screen size in cells, and the size of one cell in pixels (0 when the terminal does not say).
+// Screen size in cells, and the size of one cell in pixels (0 when nobody says).
 term_size :: proc() -> (rows, cols, cell_w, cell_h: int) {
-	size: struct {
-		rows, cols, width, height: u16,
-	}
-	ioctl(posix.STDOUT_FILENO, TIOCGWINSZ, &size)
-	rows, cols = int(size.rows), int(size.cols)
-	if rows > 0 && cols > 0 do cell_w, cell_h = int(size.width) / cols, int(size.height) / rows
+	rows, cols, cell_w, cell_h = os_size()
+	if cell_w == 0 || cell_h == 0 do cell_w, cell_h = asked_cell.x, asked_cell.y
 	return
 }
 
 @(private = "file")
 receive :: proc(timeout_ms: int) -> bool {
-	fd := posix.pollfd{fd = posix.STDIN_FILENO, events = {.IN}}
-	if posix.poll(&fd, 1, c.int(timeout_ms)) <= 0 do return false
 	buf: [256]byte
-	n := posix.read(posix.STDIN_FILENO, &buf[0], len(buf))
+	n := os_read(timeout_ms, buf[:])
+	if n < 0 do return false
 	if n > 0 do append(&pending, ..buf[:n])
 	else do append(&pending, 3) // the terminal is gone: the same as pressing ctrl-c
 	return true
@@ -133,16 +116,24 @@ term_key :: proc(timeout_ms: int) -> rune {
 // waiting for answers that never come.
 ASK_BACKGROUND :: "\e]11;?\e\\"
 ASK_GRAPHICS   :: "\e_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\e\\" // "would you take this one pixel?"
+ASK_CELL       :: "\e[16t" // the size of a cell in pixels: "\e[6;<height>;<width>t"
 ASK_KIND       :: "\e[c"
 
 term_ask :: proc() -> (bg: Maybe(Color), graphics, sixel: bool) {
-	os.write_string(os.stdout, ASK_BACKGROUND + ASK_GRAPHICS + ASK_KIND)
+	os.write_string(os.stdout, ASK_BACKGROUND + ASK_GRAPHICS + ASK_CELL + ASK_KIND)
 	for !strings.contains(string(pending[:]), "\e[?") || pending[len(pending) - 1] != 'c' {
 		if !receive(300) do break
 	}
 	reply := string(pending[:])
 	defer clear(&pending)
 	graphics = strings.contains(reply, "_Gi=31;OK")
+	if cell := strings.index(reply, "\e[6;"); cell >= 0 {
+		size := strings.split(reply[cell + 4:], ";", context.temp_allocator)
+		if len(size) >= 2 {
+			asked_cell.y = strconv.parse_int(size[0]) or_else 0
+			asked_cell.x = strconv.parse_int(size[1][:max(strings.index_byte(size[1], 't'), 0)]) or_else 0
+		}
+	}
 	// "\e[?62;4;22c": the kind of terminal, and then what it can do. 4 is sixel.
 	if kind := strings.last_index(reply, "\e[?"); kind >= 0 {
 		for feature in strings.split(strings.trim_suffix(reply[kind + 3:], "c"), ";", context.temp_allocator)[1:] do sixel ||= feature == "4"

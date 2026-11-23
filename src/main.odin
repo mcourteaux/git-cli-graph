@@ -253,12 +253,21 @@ toggle_flag :: proc(app: ^App, flag: int) {
 }
 
 // The flags that are on, by name, one per line, "name width" for the columns, "Date mode" and "Sort mode".
-SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config
+SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config (Windows: %APPDATA%)
+
+// Where files of the user's go: $<xdg> if set, else <under_home> in the home directory, or on
+// Windows the directory %<windows>% names.
+user_dir :: proc(xdg, under_home, windows: string, allocator := context.temp_allocator) -> string {
+	if base := os.get_env(xdg, allocator); base != "" do return base
+	when ODIN_OS == .Windows {
+		return os.get_env(windows, allocator)
+	} else {
+		return strings.concatenate({os.get_env("HOME", allocator), "/", under_home}, allocator)
+	}
+}
 
 settings_path :: proc() -> string {
-	base := os.get_env("XDG_CONFIG_HOME", context.temp_allocator)
-	if base == "" do base = strings.concatenate({os.get_env("HOME", context.temp_allocator), "/.config"}, context.temp_allocator)
-	return strings.concatenate({base, "/", SETTINGS_FILE}, context.temp_allocator)
+	return strings.concatenate({user_dir("XDG_CONFIG_HOME", ".config", "APPDATA"), "/", SETTINGS_FILE}, context.temp_allocator)
 }
 
 settings_load :: proc(app: ^App) {
@@ -365,8 +374,13 @@ edit_filter :: proc(app: ^App, _: int) {
 	if !os.exists(app.filter_path) do filter_save(app.filter_path, nil)
 	editor := os.get_env("VISUAL", context.temp_allocator)
 	if editor == "" do editor = os.get_env("EDITOR", context.temp_allocator)
-	if editor == "" do editor = "vi"
-	run(app, "sh", "-c", strings.concatenate({editor, " \"$1\""}, context.temp_allocator), "sh", app.filter_path)
+	// Through a shell, as the editor may be a command with options of its own.
+	when ODIN_OS == .Windows {
+		run(app, "cmd", "/c", editor if editor != "" else "notepad", app.filter_path)
+	} else {
+		if editor == "" do editor = "vi"
+		run(app, "sh", "-c", strings.concatenate({editor, " \"$1\""}, context.temp_allocator), "sh", app.filter_path)
+	}
 	load(app)
 }
 
