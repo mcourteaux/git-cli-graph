@@ -232,7 +232,7 @@ cycle_date :: proc(app: ^App, _: int) {
 	settings_save(app)
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
-sort_state :: proc(app: ^App, _: int) -> (string, bool) {return "branch" if app.sort == .Cluster else "date", true}
+sort_state :: proc(app: ^App, _: int) -> (string, bool) {return sort_names[app.sort], true}
 backend_state :: proc(app: ^App, _: int) -> (string, bool) {return "kitty" if app.backend == .Kitty else "unicode", true}
 
 toggle_sort :: proc(app: ^App, _: int) {

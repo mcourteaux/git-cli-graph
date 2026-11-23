@@ -100,8 +100,12 @@ them again, the last matching line wins. Patterns are tried against both
 2. **Rows.** A depth-first topological sort that stays on a line as long as
    it can and puts a branch directly above the commit it forked from. A line
    is only interrupted where that lets a merge drop straight into the line it
-   merges, instead of needing a column of its own. `s` switches to plain date
-   order; the rest of the layout is the same.
+   merges, instead of needing a column of its own. Of several branches that
+   leave the same commit the newest goes on top, and `s` cycles through what
+   "newest" means: its first commit (`branch`), the most recent commit
+   (`recent`) or the average of all commits (`average`) of the branch and
+   everything built on top of it. The last stop of `s` is plain date order;
+   the rest of the layout is the same in all four.
 3. **Columns.** Every line, and every edge that found no line to travel
    along, takes the leftmost column that is free for its whole length; the
    fixed branches choose first.

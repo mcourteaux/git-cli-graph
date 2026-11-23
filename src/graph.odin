@@ -24,9 +24,19 @@ Tip :: struct {
 	name:   string, // branch name without its remote
 }
 
+// Clustered per branch, with the branches that leave one commit ordered by their first commit,
+// their newest one, or the average of them all; or simply by date.
 Sort :: enum {
 	Cluster,
+	Recent,
+	Average,
 	Chronological,
+}
+sort_names := [Sort]string {
+	.Cluster       = "branch",
+	.Recent        = "recent",
+	.Average       = "average",
+	.Chronological = "date",
 }
 
 // A straight vertical run: a branch line with its commits, or a lone edge that found no line to
@@ -65,8 +75,8 @@ graph_build :: proc(commits: []Commit, tips: []Tip, sort: Sort, reserve_main := 
 
 	g.order = make([]int, len(commits))
 	switch sort {
-	case .Cluster:       order_clustered(&g)
-	case .Chronological: for &o, i in g.order do o = i
+	case .Cluster, .Recent, .Average: order_clustered(&g, sort)
+	case .Chronological:              for &o, i in g.order do o = i
 	}
 	for c, row in g.order do commits[c].row = row
 
@@ -121,7 +131,12 @@ claim :: proc(g: ^Graph, tip: int, name: string) {
 // that parent's line: then the merge edge can simply drop into that line instead of needing a
 // column of its own. That wish is only honoured when the date order agrees with it, which
 // keeps all constraints consistent with one valid order, so they can never form a cycle.
-order_clustered :: proc(g: ^Graph) {
+//
+// Of several branches that leave the same commit, the one visited first ends up on top. They
+// are visited newest first, where the age of a branch is that of its first commit (which is
+// simply the date order), or of the newest or the average commit of the branch together with
+// everything that grew out of it.
+order_clustered :: proc(g: ^Graph, sort: Sort) {
 	cs := g.commits
 	before := make([][dynamic]int, len(cs), context.temp_allocator)
 	for c, i in cs do if c.above >= 0 do append(&before[i], c.above)
@@ -130,6 +145,42 @@ order_clustered :: proc(g: ^Graph) {
 			above := cs[p].above
 			if above != i do append(&before[p], i)
 			if k > 0 && above >= 0 && above < i do append(&before[i], above)
+		}
+	}
+
+	if sort != .Cluster {
+		// What every line and the lines that forked from it amount to. A line always has a higher
+		// number than the one it forked from, so going down the numbers adds children first.
+		Weight :: struct {
+			sum, count, newest: i64,
+		}
+		weights := make([]Weight, g.lines, context.temp_allocator)
+		for c in cs {
+			w := &weights[c.line]
+			w.sum, w.count, w.newest = w.sum + c.time, w.count + 1, max(w.newest, c.time)
+		}
+		#reverse for t, line in g.tracks do if t.fork >= 0 {
+			w, into := weights[line], &weights[cs[t.fork].line]
+			into.sum, into.count, into.newest = into.sum + w.sum, into.count + w.count, max(into.newest, w.newest)
+		}
+
+		Ranked :: struct {
+			age:    i64,
+			commit: int,
+		}
+		ranked := make([dynamic]Ranked, context.temp_allocator)
+		for &list, p in before {
+			others := list[int(cs[p].above >= 0):] // the rest of its own line stays first
+			if len(others) < 2 do continue
+			clear(&ranked)
+			for b in others {
+				age, w := cs[b].time, weights[cs[b].line]
+				// A branch that starts here counts as a whole; anything else (a merge) as itself.
+				if g.tracks[cs[b].line].fork == p do age = w.newest if sort == .Recent else w.sum / w.count
+				append(&ranked, Ranked{age, b})
+			}
+			slice.stable_sort_by(ranked[:], proc(a, b: Ranked) -> bool {return a.age > b.age})
+			for r, i in ranked do others[i] = r.commit
 		}
 	}
 
