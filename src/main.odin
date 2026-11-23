@@ -14,6 +14,7 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
   --unicode      draw the graph with box drawing characters
   --kitty        draw the graph with the kitty graphics protocol
   --print        write the whole graph to standard output and exit
+  --offline      only use cached user names and pictures of authors, look nothing up
   --date-order   start sorted by date instead of clustered per branch
   --help         show this
 `
@@ -215,7 +216,7 @@ main :: proc() {
 	app.limit, app.flags = 20000, {.Hash, .Author, .Date}
 	app.out = strings.builder_make()
 	app.images = make(map[u64]u32)
-	printing := !os.is_tty(os.stdout)
+	printing, offline := !os.is_tty(os.stdout), false
 	if kitty_supported() do app.backend = .Kitty
 
 	for i := 1; i < len(os.args); i += 1 {
@@ -223,6 +224,7 @@ main :: proc() {
 		case "--unicode": app.backend = .Unicode
 		case "--kitty":   app.backend = .Kitty
 		case "--print":   printing = true
+		case "--offline": offline = true
 		case "--date-order": app.sort = .Chronological
 		case "-n":
 			i += 1
@@ -257,6 +259,7 @@ main :: proc() {
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
 	if app.cell_w == 0 do app.backend = .Unicode
 	load(app)
+	people_start(&app.repo, offline)
 
 	for !app.quit {
 		rows, cols, cell_w, cell_h := term_size()

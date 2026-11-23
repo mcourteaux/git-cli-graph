@@ -35,10 +35,11 @@ Forge :: struct {
 	host, icon:              string,
 	noreply, id_separator:   string, // "<id><separator><user>@<noreply>" addresses reveal the user name
 	profile, author, commit: string,
+	search, picture:         string, // finding a user by e-mail address, and their picture; "" if not possible
 }
 forges := [?]Forge {
-	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}"},
-	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}"},
+	{"github", "", "users.noreply.github.com", "+", "https://{host}/{user}", "https://{host}/{project}/commits?author={email}", "https://{host}/{project}/commit/{hash}", "https://api.{host}/search/users?q={email}+in:email", "https://{host}/{user}.png?size=64"},
+	{"gitlab", "", "users.noreply.gitlab.com", "-", "https://{host}/{user}", "https://{host}/{project}/-/commits?author={name}", "https://{host}/{project}/-/commit/{hash}", "", ""},
 }
 
 Repo :: struct {
@@ -81,7 +82,7 @@ repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
 
 	// The history of everything that is not filtered out.
 	args := make([dynamic]string, context.temp_allocator)
-	append(&args, "log", "--date-order", "--format=%H%x1f%P%x1f%ct%x1f%cs%x1f%an%x1f%ae%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
+	append(&args, "log", "--date-order", "--format=%H%x1f%P%x1f%ct%x1f%cs%x1f%an%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
 	head, has_head := git("rev-parse", "-q", "--verify", "HEAD")
 	if has_head do append(&args, head)
 	for ref in refs do if !ref.hidden do append(&args, ref.hash)
@@ -93,11 +94,17 @@ repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
 	parents := make([dynamic]string, 0, len(records), context.temp_allocator)
 	index := make(map[string]int, len(records), context.temp_allocator)
 	for record in records {
-		f := strings.split_n(strings.trim_left_space(record), "\x1f", 7)
-		if len(f) != 7 do continue
+		f := strings.split_n(strings.trim_left_space(record), "\x1f", 8)
+		if len(f) != 8 do continue
 		index[f[0]] = len(commits)
 		time, _ := strconv.parse_i64(f[2])
-		append(&commits, Commit{hash = f[0], time = time, date = f[3], author = f[4], email = f[5], subject = f[6]})
+		authors: [dynamic]Author
+		append(&authors, Author{f[4], f[5]})
+		for co in strings.split(f[6], "\x1d", context.temp_allocator) { 	// "Name <address>"
+			open, close := strings.index_byte(co, '<'), strings.last_index_byte(co, '>')
+			if open >= 0 && close > open do append(&authors, Author{strings.trim_space(co[:open]), co[open + 1:close]})
+		}
+		append(&commits, Commit{hash = f[0], time = time, date = f[3], authors = authors[:], subject = f[7]})
 		append(&parents, f[1])
 	}
 	for &c, i in commits {
@@ -168,12 +175,11 @@ forge_url :: proc(r: ^Repo, template: string, key := "", value := "") -> string 
 	return url
 }
 
-author_url :: proc(r: ^Repo, c: Commit) -> string {
-	f := r.forge
-	at := strings.index_byte(c.email, '@')
-	if at > 0 && c.email[at + 1:] == f.noreply {
-		user := c.email[:at]
-		return forge_url(r, f.profile, "{user}", user[strings.index(user, f.id_separator) + 1:])
-	}
-	return forge_url(r, forge_url(r, f.author, "{email}", c.email), "{name}", c.author)
+// Where to find somebody online: their profile when the user name is known, else their commits.
+author_url :: proc(r: ^Repo, a: Author, login: string) -> string {
+	f, login := r.forge, login
+	if f == nil do return ""
+	if user, ok := noreply_user(f, a.email); ok do login = user
+	if login != "" do return forge_url(r, f.profile, "{user}", login)
+	return forge_url(r, forge_url(r, f.author, "{email}", a.email), "{name}", a.name)
 }

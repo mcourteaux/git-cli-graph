@@ -1,6 +1,7 @@
 package gkg
 
 import "core:fmt"
+import "core:hash"
 import "core:os"
 import "core:strings"
 import "core:unicode"
@@ -15,6 +16,8 @@ POPUP_BG   :: Color{38, 40, 52}
 POPUP_FG   :: Color{222, 224, 232}
 HASH_WIDTH :: 8
 NAME_WIDTH :: 16
+PERSON_WIDTH :: 2
+MAX_PEOPLE :: 3 // pictures per commit
 
 fg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[38;2;%d;%d;%dm", c.r, c.g, c.b)}
 bg :: proc(sb: ^strings.Builder, c: Color) {fmt.sbprintf(sb, "\e[48;2;%d;%d;%dm", c.r, c.g, c.b)}
@@ -38,14 +41,28 @@ put :: proc(sb: ^strings.Builder, room: ^int, text: string, width := -1) {
 }
 
 link :: proc(sb: ^strings.Builder, room: ^int, url, text: string, width := -1) {
-	fmt.sbprintf(sb, "\e]8;;%s\e\\", url)
+	if url != "" do fmt.sbprintf(sb, "\e]8;;%s\e\\", url)
 	put(sb, room, text, width)
-	strings.write_string(sb, "\e]8;;\e\\")
+	if url != "" do strings.write_string(sb, "\e]8;;\e\\")
+}
+
+// Two cells for a person, linked to where they are online: their picture where pictures can be
+// drawn and there is one, else the icon of the forge.
+draw_person :: proc(app: ^App, sb: ^strings.Builder, room: ^int, a: Author) {
+	person := person_of(a.email)
+	url := author_url(&app.repo, a, person.login)
+	icon := app.repo.forge.icon if app.repo.forge != nil else ""
+	if app.backend == .Kitty && !app.popup && person.pixels != nil && room^ >= PERSON_WIDTH {
+		key := hash.fnv64a(transmute([]byte)a.email, seed = 0x9e3779b97f4a7c15)
+		kitty_show(sb, &app.images, key, person.pixels, person.width, person.height, PICTURE_Z, PERSON_WIDTH)
+		icon = ""
+	}
+	link(sb, room, url, icon, PERSON_WIDTH)
 }
 
 // One commit: its piece of the graph in `graph_cells` cells, then the text on a background in a
 // faint shade of the colour of its line.
-draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape, graph_cells: int, selected: bool) {
+draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape, graph_cells, people: int, selected: bool) {
 	repo := &app.repo
 	at := app.graph.order[row]
 	c := repo.commits[at]
@@ -53,7 +70,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 
 	room := graph_cells
 	if app.backend == .Kitty {
-		kitty_place(sb, &app.images, shape, app.cell_w, app.cell_h)
+		kitty_row(sb, &app.images, shape, app.cell_w, app.cell_h)
 	} else {
 		for cell in unicode_cells(shape) {
 			fg(sb, cell.color)
@@ -80,9 +97,19 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		strings.write_string(sb, PLAIN)
 	}
 	if .Author in app.flags {
-		put(sb, &room, c.author, NAME_WIDTH)
+		for slot in 0 ..< people {
+			if slot < len(c.authors) do draw_person(app, sb, &room, c.authors[slot])
+			else do put(sb, &room, "", PERSON_WIDTH)
+		}
+		names := min(NAME_WIDTH + int(people > 0), room)
+		room -= names
+		if people > 0 do put(sb, &names, " ")
+		for a, i in c.authors {
+			if i > 0 do put(sb, &names, ", ")
+			put(sb, &names, a.name)
+		}
+		put(sb, &names, "", names)
 		put(sb, &room, " ")
-		if repo.forge != nil do link(sb, &room, author_url(repo, c), repo.forge.icon, 2)
 	}
 
 	if at == repo.head && repo.detached do draw_label(sb, &room, "", "HEAD", HEAD_COLOR)
@@ -211,6 +238,12 @@ draw_popup :: proc(app: ^App, sb: ^strings.Builder) {
 	}
 }
 
+// How many people of a commit get a place: none when there is neither a picture nor a link to show.
+people_shown :: proc(app: ^App, row: int) -> int {
+	if app.backend == .Unicode && app.repo.forge == nil do return 0
+	return min(len(app.repo.commits[app.graph.order[row]].authors), MAX_PEOPLE)
+}
+
 draw :: proc(app: ^App) {
 	sb := &app.out
 	strings.builder_reset(sb)
@@ -227,17 +260,19 @@ draw :: proc(app: ^App) {
 	app.top = clamp(app.top, 0, max(count - body, 0))
 
 	// The graph is as wide as the widest row in view.
+	// So is the room for people: one place each for as many as the busiest commit in view has.
 	shapes := make([]Row_Shape, max(body, 0), context.temp_allocator)
-	lanes := 0
+	lanes, people := 0, 0
 	for &s, y in shapes do if app.top + y < count {
 		s = row_shape(&app.graph, app.top + y)
 		lanes = max(lanes, len(s.lanes))
+		people = max(people, people_shown(app, app.top + y))
 	}
 	graph_cells := lanes * 2 if app.backend == .Unicode else int(f32(lanes) * LANE_PITCH + 0.99)
 
 	for s, y in shapes {
 		fmt.sbprintf(sb, "\e[%d;1H" + RESET, y + 1)
-		if app.top + y < count do draw_commit(app, sb, app.top + y, s, graph_cells, app.top + y == app.cursor)
+		if app.top + y < count do draw_commit(app, sb, app.top + y, s, graph_cells, people, app.top + y == app.cursor)
 		else do strings.write_string(sb, CLEAR_EOL)
 	}
 	draw_bar(app, sb)
@@ -251,7 +286,7 @@ print :: proc(app: ^App) {
 	sb := &app.out
 	for row in 0 ..< len(app.graph.order) {
 		shape := row_shape(&app.graph, row)
-		draw_commit(app, sb, row, shape, 2 * len(shape.lanes), false)
+		draw_commit(app, sb, row, shape, 2 * len(shape.lanes), people_shown(app, row), false)
 		strings.write_string(sb, RESET + "\n")
 		if len(sb.buf) > 1 << 16 || row == len(app.graph.order) - 1 {
 			os.write(os.stdout, sb.buf[:])

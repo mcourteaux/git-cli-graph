@@ -12,7 +12,8 @@ import "core:strings"
 // With pixels a column needs one cell instead of two.
 
 LANE_PITCH    :: 1.0 // distance between columns, in cell widths
-IMAGE_Z       :: -1073741825 // below text, and below cells that have a background colour
+GRAPH_Z       :: -1073741825 // below text, and below cells that have a background colour
+PICTURE_Z     :: -1 // below text, above the background of its row
 MAX_IMAGES    :: 4096
 KITTY_FORGET  :: "\e_Ga=d,d=A,q=2\e\\" // drop all images
 KITTY_UNPLACE :: "\e_Ga=d,d=a,q=2\e\\" // take all images off the screen, but keep them
@@ -115,20 +116,14 @@ rasterize :: proc(strokes: []Stroke, w, h: int) -> []u8 {
 	return pixels
 }
 
-// Puts the image of a row at the cursor, sending it first if the terminal does not have it yet.
-kitty_place :: proc(sb: ^strings.Builder, images: ^map[u64]u32, s: Row_Shape, cell_w, cell_h: int) {
-	look := make([dynamic]u8, context.temp_allocator)
-	append(&look, u8(s.node), u8(s.merge), s.color.r, s.color.g, s.color.b)
-	for l in s.lanes do append(&look, u8(l.up), u8(l.down), l.up_color.r, l.up_color.g, l.up_color.b, l.down_color.r, l.down_color.g, l.down_color.b)
-	for t in s.turns do append(&look, u8(t.col), u8(t.down), t.color.r, t.color.g, t.color.b)
-	key := hash.fnv64a(look[:])
-
+// Puts an image at the cursor, sending it first if the terminal does not have it yet. Images
+// are known by `key`; `cols` > 0 scales it to that many cells of one row.
+kitty_show :: proc(sb: ^strings.Builder, images: ^map[u64]u32, key: u64, pixels: []u8, w, h: int, z: int, cols := 0) {
 	id, known := images[key]
 	if !known {
 		id = u32(len(images)) + 1
 		images[key] = id
-		w, h := int(f32(len(s.lanes) * cell_w) * LANE_PITCH + 0.5), cell_h
-		data := base64.encode(rasterize(row_strokes(s, f32(cell_w), f32(cell_h)), w, h), allocator = context.temp_allocator)
+		data := base64.encode(pixels, allocator = context.temp_allocator)
 		fmt.sbprintf(sb, "\e_Ga=t,f=32,s=%d,v=%d,i=%d,q=2,", w, h, id)
 		for len(data) > 0 {
 			chunk := data[:min(4096, len(data))]
@@ -137,5 +132,22 @@ kitty_place :: proc(sb: ^strings.Builder, images: ^map[u64]u32, s: Row_Shape, ce
 			if len(data) > 0 do strings.write_string(sb, "\e_G")
 		}
 	}
-	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2\e\\", id, IMAGE_Z)
+	fmt.sbprintf(sb, "\e_Ga=p,i=%d,C=1,z=%d,q=2", id, z)
+	if cols > 0 do fmt.sbprintf(sb, ",c=%d,r=1", cols)
+	strings.write_string(sb, "\e\\")
+}
+
+// The image of a row of the graph.
+kitty_row :: proc(sb: ^strings.Builder, images: ^map[u64]u32, s: Row_Shape, cell_w, cell_h: int) {
+	look := make([dynamic]u8, context.temp_allocator)
+	append(&look, u8(s.node), u8(s.merge), s.color.r, s.color.g, s.color.b)
+	for l in s.lanes do append(&look, u8(l.up), u8(l.down), l.up_color.r, l.up_color.g, l.up_color.b, l.down_color.r, l.down_color.g, l.down_color.b)
+	for t in s.turns do append(&look, u8(t.col), u8(t.down), t.color.r, t.color.g, t.color.b)
+	key := hash.fnv64a(look[:])
+
+	// Only draw what the terminal does not have yet.
+	w, h := int(f32(len(s.lanes) * cell_w) * LANE_PITCH + 0.5), cell_h
+	pixels: []u8
+	if !(key in images) do pixels = rasterize(row_strokes(s, f32(cell_w), f32(cell_h)), w, h)
+	kitty_show(sb, images, key, pixels, w, h, GRAPH_Z)
 }

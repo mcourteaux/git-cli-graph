@@ -8,7 +8,8 @@ import "core:slice"
 // the lower half) so that a line may end in the very cell where the line it grew from begins.
 
 Commit :: struct {
-	hash, date, author, email, subject: string,
+	hash, date, subject: string,
+	authors:      []Author, // the author, then the co-authors
 	time:         i64,
 	parents:      []int, // indices of the loaded parents; a commit always precedes its parents
 	line:         int, // the track that owns this commit

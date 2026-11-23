@@ -30,9 +30,21 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 - Ref labels in the colour of their branch. The remote part of `origin/main`
   has its own colour, so a remote `mcourteaux` and a branch prefix
   `mcourteaux/` are never confused.
-- With a GitHub or GitLab remote, the icon behind an author links to their
-  profile (or their commits) and the hash links to the commit. The icons are
-  Nerd Font glyphs, which kitty has built in.
+- Behind every commit are its author and the people in its `Co-authored-by`
+  lines. With a GitHub or GitLab remote each of them is a link to their
+  profile (or, when the user name is unknown, to their commits), and the
+  hash links to the commit. In the kitty backend they show their picture,
+  elsewhere the icon of the forge (a Nerd Font glyph, built into kitty).
+
+### Looking people up
+
+User names come from no-reply addresses, or else from GitHub's user search
+by e-mail address; pictures from GitHub, or else from Gravatar. This happens
+in the background through `curl`, and everything found (or not found) is
+kept in `~/.cache/git-kitty-graph`, so each address is asked for once.
+GitHub rations the search to 10 a minute, or 30 with a token in `GH_TOKEN`
+or `GITHUB_TOKEN`. `--offline` uses the cache only. Delete the cache
+directory to look everybody up afresh.
 
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,
 page up/down, home/end, the mouse wheel).
@@ -78,6 +90,7 @@ them again, the last matching line wins. Patterns are tried against both
 | `src/kitty.odin` | rasteriser and kitty graphics protocol |
 | `src/git.odin` | reading refs and commits; forge table |
 | `src/filter.odin` | filter rules and the ref tree |
+| `src/people.odin` | user names and pictures of authors, looked up in the background |
 | `src/draw.odin` | rows, labels, shortcut bar, popup |
 | `src/term.odin` | raw mode, keys, terminal queries |
 | `src/theme.odin` | colours and glyphs |
