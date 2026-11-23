@@ -324,18 +324,28 @@ main :: proc() {
 	load(app)
 	people_start(&app.repo, offline)
 
+	// Draws when something changed: a key, the size of the terminal, or somebody was looked up.
+	// While lookups are under way, look for news more often.
+	dirty, shown := true, 0
 	for !app.quit {
 		rows, cols, cell_w, cell_h := term_size()
 		if cell_w != app.cell_w || cell_h != app.cell_h {
 			os.write_string(os.stdout, KITTY_FORGET) // images are made for one cell size
 			clear(&app.images)
 		}
+		dirty |= rows != app.rows || cols != app.cols || cell_w != app.cell_w || cell_h != app.cell_h
 		app.rows, app.cols, app.cell_w, app.cell_h = rows, cols, cell_w, cell_h
-		draw(app)
+		busy, found := people_progress()
+		dirty |= found != shown
+		shown = found
+		if dirty do draw(app)
+		dirty = false
 		free_all(context.temp_allocator)
 
-		key := term_key(250)
+		busy, found = people_progress() // drawing may just have asked for people, and they may be there already
+		key := term_key(0 if found != shown else 30 if busy else 250)
 		if key == 0 do continue
+		dirty = true
 		app.message = ""
 		for b in (popup_keys[:] if app.popup else main_keys[:]) {
 			if strings.contains_rune(b.keys, key) {

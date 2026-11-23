@@ -14,7 +14,7 @@ import "core:thread"
 import "core:time"
 
 // Who the people behind the commits are on the forge, and what they look like. A background
-// thread works through the people that were asked for, most recent request first: their user
+// few threads work through the people that were asked for, most recent request first: their user
 // name from a no-reply address or else by asking the forge, their picture from the forge or
 // else from Gravatar. Both are kept in the cache directory, so that every address is
 // looked up once, and `curl` does the talking to keep the network out of this binary.
@@ -35,10 +35,12 @@ TOKEN_VARS     :: [?]string{"GH_TOKEN", "GITHUB_TOKEN"} // lift the search limit
 API_PAUSE      :: 60 * time.Second // after the forge says we ask too much
 CURL           :: [?]string{"curl", "--silent", "--location", "--max-time", "15"}
 CURL_NOT_FOUND :: 22
+WORKERS        :: 6 // people looked up at the same time: most of the time goes to waiting for the network
 
 @(private = "file")
 state: struct {
 	lock:      sync.Mutex,
+	asked:     sync.Cond, // signalled when somebody is wanted
 	known:     map[string]Person, // by e-mail address
 	wanted:    [dynamic]string, // still to look up, most urgent last
 	logins:    map[string]string, // what the cache knows; "" means the forge has nobody by that address
@@ -49,6 +51,8 @@ state: struct {
 	token:     string,
 	api_ready: time.Time,
 	offline:   bool, // only use what is in the cache
+	busy:      int, // lookups going on right now
+	found:     int, // counts the people that were looked up
 	running:   bool,
 }
 
@@ -73,7 +77,7 @@ people_start :: proc(repo: ^Repo, offline: bool) {
 		if f := strings.split(line, "\t"); len(f) == 2 do state.logins[f[0]] = f[1]
 	}
 	state.running = true
-	thread.create_and_start(work, self_cleanup = true)
+	for _ in 0 ..< WORKERS do thread.create_and_start(work, self_cleanup = true)
 }
 
 // What is known about the person behind an address right now; asks for the rest.
@@ -84,8 +88,18 @@ person_of :: proc(email: string) -> Person {
 		key := strings.clone(email, os.heap_allocator())
 		state.known[key] = {}
 		append(&state.wanted, key)
+		sync.cond_signal(&state.asked)
 	}
 	return state.known[email]
+}
+
+// Whether lookups are under way, and how many have finished: when that number changes there
+// is something new to show.
+people_progress :: proc() -> (busy: bool, found: int) {
+	sync.guard(&state.lock)
+	waiting := time.diff(time.now(), state.api_ready) > 0
+	for e in state.wanted do if !(waiting && needs_search(e)) do busy = true
+	return busy || state.busy > 0, state.found
 }
 
 // "<id><separator><user>@<noreply>" and "<user>@<noreply>" give the user name away.
@@ -111,22 +125,25 @@ work :: proc() {
 	for {
 		free_all(context.temp_allocator)
 		email := ""
-		{
+		sync.lock(&state.lock)
+		for email == "" {
 			// The newest request that does not have to wait for the forge to accept searches again.
-			sync.guard(&state.lock)
 			waiting := time.diff(time.now(), state.api_ready) > 0
 			#reverse for e, i in state.wanted do if !(waiting && needs_search(e)) {
 				email = e
 				ordered_remove(&state.wanted, i)
+				state.busy += 1
 				break
 			}
+			// Nothing to do: sleep until somebody is asked for (or to see if the forge is ready again).
+			if email == "" do sync.cond_wait_with_timeout(&state.asked, &state.lock, time.Second)
 		}
-		if email == "" {
-			time.sleep(200 * time.Millisecond)
-			continue
-		}
+		sync.unlock(&state.lock)
+
 		person, found := lookup(email)
 		sync.guard(&state.lock)
+		state.busy -= 1
+		state.found += 1
 		if found do state.known[email] = person
 		else do inject_at(&state.wanted, 0, email) // later
 	}
@@ -148,8 +165,13 @@ lookup :: proc(email: string) -> (p: Person, found: bool) {
 	fake := Repo{host = state.host, project = state.project}
 
 	login, known := noreply_user(f, email)
-	if !known do login, known = state.logins[email]
-	if !known && needs_search(email) {
+	search := false
+	if !known {
+		sync.guard(&state.lock)
+		login, known = state.logins[email]
+		search = needs_search(email)
+	}
+	if search {
 		for template in f.lookups {
 			if template == "" || login != "" do continue
 			args := make([dynamic]string, context.temp_allocator)

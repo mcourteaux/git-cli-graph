@@ -45,7 +45,7 @@ search by e-mail address, which only knows public addresses, then the
 commits of the project by that address, which GitHub attributes to an
 account even when the address is private. Pictures come from GitHub, or
 else from Gravatar, and are drawn round with a pixel of air around them. This happens
-in the background through `curl`, and everything found (or not found) is
+in the background, a few people at a time, through `curl`, and everything found (or not found) is
 kept in `~/.cache/git-kitty-graph`, so each address is asked for once.
 GitHub rations this: 10 searches a minute and 60 commit lookups an hour,
 or 30 a minute and 5000 an hour with a token in `GH_TOKEN` or `GITHUB_TOKEN`
