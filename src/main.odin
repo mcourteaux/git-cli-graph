@@ -138,8 +138,15 @@ copy :: proc(app: ^App, branch: int) {
 	app.message = fmt.aprintf("copied %s", text)
 }
 
+// Lends the terminal to another program. Leaving the screen drops our images from the terminal,
+// so they have to be sent again afterwards.
+run :: proc(app: ^App, command: ..string) {
+	term_run(..command)
+	clear(&app.images)
+}
+
 show_commit :: proc(app: ^App, _: int) {
-	if len(app.graph.order) > 0 do term_run("git", "show", app.repo.commits[app.graph.order[app.cursor]].hash)
+	if len(app.graph.order) > 0 do run(app, "git", "show", app.repo.commits[app.graph.order[app.cursor]].hash)
 }
 
 edit_filter :: proc(app: ^App, _: int) {
@@ -147,7 +154,7 @@ edit_filter :: proc(app: ^App, _: int) {
 	editor := os.get_env("VISUAL", context.temp_allocator)
 	if editor == "" do editor = os.get_env("EDITOR", context.temp_allocator)
 	if editor == "" do editor = "vi"
-	term_run("sh", "-c", strings.concatenate({editor, " \"$1\""}, context.temp_allocator), "sh", app.filter_path)
+	run(app, "sh", "-c", strings.concatenate({editor, " \"$1\""}, context.temp_allocator), "sh", app.filter_path)
 	load(app)
 }
 
