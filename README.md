@@ -34,7 +34,8 @@ is not a terminal (or with `--print`) the whole graph is written out once.
 - A line never changes column. Lines that do not overlap share a column, and
   a branch built on top of another's tip continues in the same column in its
   own colour.
-- Four ways to draw the graph, `m` goes round the ones the terminal has: the
+- Four ways to draw the graph, chosen in the settings (`o`, first row) from
+  the ones the terminal has, or left to the program: the
   kitty graphics protocol, sixel and iTerm2 inline images (one cell per
   column, real curves, pictures of authors) and box drawing characters (two
   cells per column, works anywhere). The program asks the terminal what it

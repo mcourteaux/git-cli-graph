@@ -56,7 +56,7 @@ SETTINGS_BAR   :: 16 // cells of the bar that shows where a value is in its rang
 
 // The inside of the settings popup on the screen.
 settings_place :: proc(app: ^App) -> (left, top, width, height: int, ok: bool) {
-	width, height = min(app.cols - 4, SETTINGS_WIDTH), len(Tune)
+	width, height = min(app.cols - 4, SETTINGS_WIDTH), len(Tune) + 1
 	left, top = (app.cols - width) / 2 + 1, (app.rows - 1 - height) / 2 + 1
 	return left, top, width, height, width >= 30 && app.rows >= height + 4
 }
@@ -64,11 +64,24 @@ settings_place :: proc(app: ^App) -> (left, top, width, height: int, ok: bool) {
 draw_settings :: proc(app: ^App, sb: ^strings.Builder) {
 	left, top, width, _, ok := settings_place(app)
 	if !ok do return
-	frame(sb, left, top - 1, top + len(Tune), width)
+	frame(sb, left, top - 1, top + len(Tune) + 1, width)
+
+	// How the graph is drawn: the terminal's own choice, or one that is asked for.
+	line(sb, top, left)
+	room := width
+	if app.settings_cursor == 0 do strings.write_string(sb, "\e[7m")
+	put(sb, &room, " ")
+	put(sb, &room, "Graph drawn with", width - SETTINGS_BAR - 12)
+	choice := "automatic:"
+	if wanted, asked := app.wanted.?; asked do choice = "" if wanted == app.backend else fmt.tprintf("no %s here:", backend_names[wanted])
+	put(sb, &room, fmt.tprintf("%s %s", choice, backend_names[app.backend]), room - 1)
+	put(sb, &room, "", room)
+	edge(sb, "│")
+
 	for info, t in tunes {
-		line(sb, top + int(t), left)
-		room := width
-		if int(t) == app.settings_cursor do strings.write_string(sb, "\e[7m")
+		line(sb, top + 1 + int(t), left)
+		room = width
+		if int(t) + 1 == app.settings_cursor do strings.write_string(sb, "\e[7m")
 		put(sb, &room, " ")
 		put(sb, &room, info.label, width - SETTINGS_BAR - 12)
 		put(sb, &room, "", 8 - len(tune_text(t)))

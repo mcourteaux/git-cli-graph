@@ -101,7 +101,11 @@ App :: struct {
 	drag_from, drag_width:        int, // where the drag started, and the width at that time
 	backend:                      Backend,
 	graph_z:                      int, // how far below the text this terminal wants the graph
-	backends:                     bit_set[Backend], // what this terminal can do; `m` goes round them
+	backends:                     bit_set[Backend], // what can be used here
+	detected:                     bit_set[Backend], // what this terminal said it can do
+	wanted:                       Maybe(Backend), // what was asked for, in the settings or on the command line
+	saved_backend:                Maybe(Backend), // what the settings say
+	no_cell_size:                 bool, // the terminal would not say how large a cell is
 	cursor, top:                  int,
 	popup:                        bool,
 	overview:                     []string, // lines of the overview of a commit while it is open
@@ -143,7 +147,6 @@ main_keys := [?]Binding {
 	{"a", "a", "Author", cycle_author, 0, author_state},
 	{"d", "d", "Date", cycle_date, 0, date_state},
 	{"x", "x", "Changes", toggle_flag, int(Flag.Changes), flag_state},
-	{"m", "m", "Graph", toggle_backend, 0, backend_state},
 	{"n", "n", "Plain lines", toggle_flag, int(Flag.Plain_Lines), flag_state},
 	{"l", "l", "Own lanes", toggle_flag, int(Flag.Main_Lane), flag_state},
 	{"f", "f", "Filter", toggle_popup, 0, nil},
@@ -227,7 +230,11 @@ toggle_settings :: proc(app: ^App, _: int) {
 
 // Moves the selected setting a step down or up, or with 0 back to its usual value.
 adjust :: proc(app: ^App, direction: int) {
-	t := Tune(app.settings_cursor)
+	if app.settings_cursor == 0 {
+		cycle_backend(app, direction)
+		return
+	}
+	t := Tune(app.settings_cursor - 1) // the first row is how the graph is drawn
 	info := tunes[t]
 	tune[t] = clamp(tune[t] + f32(direction) * info.step, info.low, info.high) if direction != 0 else info.usual
 	if info.pictures {
@@ -251,7 +258,7 @@ toggle_overview :: proc(app: ^App, _: int) {
 
 move :: proc(app: ^App, by: int) {
 	if app.settings {
-		app.settings_cursor = clamp(app.settings_cursor + by, 0, len(Tune) - 1)
+		app.settings_cursor = clamp(app.settings_cursor + by, 0, len(Tune))
 		return
 	}
 	if app.overview != nil {
@@ -346,6 +353,8 @@ settings_load :: proc(app: ^App) {
 			app.date = reflect.enum_from_name(Date_Mode, f[1]) or_else app.date
 		} else if len(f) == 2 && f[0] == "Author" {
 			app.author = reflect.enum_from_name(Author_Mode, f[1]) or_else app.author
+		} else if len(f) == 2 && f[0] == "Backend" {
+			if b, ok := reflect.enum_from_name(Backend, f[1]); ok do app.saved_backend = b
 		} else if len(f) == 2 && f[0] == "Sort" {
 			app.sort = reflect.enum_from_name(Sort, f[1]) or_else app.sort
 		} else if w, is_width := reflect.enum_from_name(Width, f[0]); len(f) == 2 && is_width {
@@ -365,6 +374,7 @@ settings_save :: proc(app: ^App) {
 	fmt.sbprintln(&sb, "Date", app.date)
 	fmt.sbprintln(&sb, "Sort", app.sort)
 	fmt.sbprintln(&sb, "Author", app.author)
+	if b, chosen := app.saved_backend.?; chosen do fmt.sbprintln(&sb, "Backend", b)
 	for _, t in tunes do fmt.sbprintln(&sb, t, tune_text(t))
 	_ = os.write_entire_file(path, sb.buf[:])
 }
@@ -380,7 +390,6 @@ cycle_date :: proc(app: ^App, _: int) {
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
 sort_state :: proc(app: ^App, _: int) -> (string, bool) {return sort_names[app.sort], true}
-backend_state :: proc(app: ^App, _: int) -> (string, bool) {return backend_names[app.backend], true}
 
 toggle_sort :: proc(app: ^App, _: int) {
 	app.sort = Sort((int(app.sort) + 1) % len(Sort))
@@ -388,15 +397,34 @@ toggle_sort :: proc(app: ^App, _: int) {
 	layout(app, selected(app))
 }
 
-toggle_backend :: proc(app: ^App, _: int) {
-	if app.backends == {.Unicode} {
-		app.message = "this terminal did not say it draws pictures; try --kitty, --sixel or --iterm"
-		return
+// Settles how the graph is drawn: the way that was asked for if this terminal can be made to
+// do it, and else the best it said it can do.
+choose_backend :: proc(app: ^App) {
+	app.backends = app.detected
+	if wanted, asked := app.wanted.?; asked do app.backends += {wanted}
+	if app.no_cell_size {
+		// Without the size of a cell in pixels only inline images can be drawn: those are scaled
+		// to their cells by the terminal, so that a guess will do.
+		app.backends &= {.Unicode, .Iterm}
+		if .Iterm in app.backends {
+			term_assume_cell(CELL_GUESS)
+			app.rows, app.cols, app.cell_w, app.cell_h = term_size()
+		}
 	}
-	for {
-		app.backend = Backend((int(app.backend) + 1) % len(Backend))
-		if app.backend in app.backends do break
-	}
+	// Kitty's way if there is a choice. On Windows inline images go before sixel: the console
+	// layer there may claim sixel for itself without the terminal ever getting any.
+	preference := [?]Backend{.Kitty, .Iterm, .Sixel, .Unicode} when ODIN_OS == .Windows else [?]Backend{.Kitty, .Sixel, .Iterm, .Unicode}
+	app.backend = .Unicode
+	#reverse for b in preference do if b in app.detected && b in app.backends do app.backend = b
+	if wanted, asked := app.wanted.?; asked && wanted in app.backends do app.backend = wanted
+}
+
+// The next choice of the settings popup: the terminal's own, then each way in turn.
+cycle_backend :: proc(app: ^App, direction: int) {
+	choice := (int(app.wanted.? or_else Backend(-1)) + 1 + direction + len(Backend) + 1) % (len(Backend) + 1) if direction != 0 else 0
+	app.wanted = nil if choice == 0 else Backend(choice - 1)
+	app.saved_backend = app.wanted
+	choose_backend(app)
 	// What was made for the other backend is of no use now, and kitty keeps its pictures on screen.
 	strings.builder_reset(&app.out)
 	forget_images(app, &app.out)
@@ -559,26 +587,14 @@ main :: proc() {
 	app.bg = base.? or_else Color{}
 	app.rows, app.cols, app.cell_w, app.cell_h = term_size()
 	// Pictures where the terminal says it can draw them, unless told otherwise.
-	app.backends = {.Unicode}
-	if graphics do app.backends += {.Kitty}
-	if sixel do app.backends += {.Sixel}
-	if iterm_supported() do app.backends += {.Iterm}
-	if forced, is_forced := chosen.?; is_forced do app.backends += {forced}
-	if app.cell_w == 0 {
-		// Without the size of a cell in pixels only inline images can be drawn: those are scaled
-		// to their cells by the terminal, so that a guess will do.
-		app.backends &= {.Unicode, .Iterm}
-		if .Iterm in app.backends {
-			term_assume_cell(CELL_GUESS)
-			app.rows, app.cols, app.cell_w, app.cell_h = term_size()
-		}
-	}
-	// Kitty's way if there is a choice. On Windows inline images go before sixel: the console
-	// layer there may claim sixel for itself without the terminal ever getting any.
-	preference := [?]Backend{.Kitty, .Iterm, .Sixel, .Unicode} when ODIN_OS == .Windows else [?]Backend{.Kitty, .Sixel, .Iterm, .Unicode}
-	app.backend = .Unicode
-	#reverse for b in preference do if b in app.backends do app.backend = b
-	if forced, is_forced := chosen.?; is_forced && forced in app.backends do app.backend = forced
+	app.detected = {.Unicode}
+	if graphics do app.detected += {.Kitty}
+	if sixel do app.detected += {.Sixel}
+	if iterm_supported() do app.detected += {.Iterm}
+	app.no_cell_size = app.cell_w == 0
+	if forced, is_forced := chosen.?; is_forced do app.wanted = forced
+	else do app.wanted = app.saved_backend
+	choose_backend(app)
 	load(app)
 
 	// Draws when something changed: a key, the size of the terminal, or somebody was looked up.
