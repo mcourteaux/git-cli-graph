@@ -56,6 +56,18 @@ Stroke :: struct {
 	glow:  f32, // > 0: not the stroke itself but a halo that fades out over this distance
 }
 
+// A lane has half a column on either side of its line, which a glow that reaches further does
+// not fit in: the picture of a row gets this much extra on its left and on its right, so that
+// the glow of an outermost line is not cut off. In pixels, for a cell that wide.
+glow_margin :: proc(cell_w: f32) -> f32 {
+	return max(tune[.Glow_Reach] - tune[.Lane_Width] / 2, 0) * cell_w if tune[.Glow] > 0 else 0
+}
+
+// The width in pixels of the picture of a row that uses so many lanes.
+row_width :: proc(lanes: int, cell_w: f32) -> int {
+	return int(f32(lanes) * cell_w * tune[.Lane_Width] + 2 * glow_margin(cell_w) + 0.5)
+}
+
 // The drawing of one row, for a cell of w x h pixels.
 row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 	pitch, mid := w * tune[.Lane_Width], h / 2
@@ -99,10 +111,20 @@ row_strokes :: proc(s: Row_Shape, w, h: f32) -> []Stroke {
 	if s.merge do append(&strokes, Stroke{kind = .Ring, a = center, r = dot - half, half = half, color = s.color})
 	else do append(&strokes, Stroke{kind = .Disc, a = center, r = dot, color = s.color})
 
+	// Everything moves over by the margin that leaves room for the glow left of the first lane.
+	margin := glow_margin(w)
+	for &stroke in strokes {
+		stroke.a.x += margin
+		if stroke.kind == .Segment do stroke.b.x += margin
+	}
+
 	// The branches everybody looks for glow: each of their strokes also casts a halo.
 	for stroke in strokes[:] do if !stroke.erase && is_fixed_color(stroke.color) {
 		halo := stroke
 		halo.glow = w * tune[.Glow_Reach]
+		// A commit glows as far as its line does, not from its rim on: its picture ends at the
+		// top and bottom of its row, where a wider halo would be cut off.
+		if halo.kind == .Disc || halo.kind == .Ring do halo.kind, halo.r, halo.half = .Disc, half, 0
 		append(&strokes, halo)
 	}
 	return strokes[:]

@@ -113,7 +113,7 @@ draw_commit :: proc(app: ^App, sb: ^strings.Builder, row: int, shape: Row_Shape,
 		if graph_cells > 0 {
 			put(sb, &room, "", room)
 			key, behind := row_key(shape), app.bg.? or_else Color{}
-			w, h := int(f32(len(shape.lanes) * app.cell_w) * tune[.Lane_Width] + 0.5), app.cell_h
+			w, h := row_width(len(shape.lanes), f32(app.cell_w)), app.cell_h
 			pixels: []u8
 			if !image_known(app, key, behind) do pixels = rasterize(row_strokes(shape, f32(app.cell_w), f32(app.cell_h)), w, h)
 			// Where the graph cannot go below a popup by itself, it ends where the popup begins.
@@ -514,7 +514,8 @@ draw :: proc(app: ^App) {
 		lanes = max(lanes, len(s.lanes))
 		people = max(people, people_shown(app, app.top + y))
 	}
-	graph_cells := lanes * 2 if app.backend == .Unicode else int(f32(lanes) * tune[.Lane_Width] + 0.99)
+	graph_cells := lanes * 2
+	if app.backend != .Unicode && lanes > 0 do graph_cells = (row_width(lanes, f32(app.cell_w)) + app.cell_w - 1) / app.cell_w
 
 	for s, y in shapes {
 		fmt.sbprintf(sb, "\e[%d;1H" + RESET, y + 1)
