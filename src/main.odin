@@ -88,6 +88,7 @@ App :: struct {
 	tabs:                         []Tab,
 	tab:                          int,
 	limit:                        Maybe(int), // from the command line: goes before the setting
+	head_only:                    bool, // the log view: HEAD and what it descends from, by date
 	settings:                     bool, // the settings popup is open
 	settings_cursor:              int,
 	loaded_limit:                 int, // how many commits were asked for the last time
@@ -143,6 +144,9 @@ main_keys := [?]Binding {
 	{DRAG, "", "", drag, 0, nil},
 	{RELEASE, "", "", drop, 0, nil},
 	{"s", "s", "Sort", toggle_sort, 0, sort_state},
+	{"v", "v", "View", toggle_view, 0, view_state},
+	{"p", "p", "Parent", to_parent, 0, nil},
+	{"P", "", "", to_parent, 1, nil},
 	{"h", "h", "Hash", toggle_flag, int(Flag.Hash), flag_state},
 	{"a", "a", "Author", cycle_author, 0, author_state},
 	{"d", "d", "Date", cycle_date, 0, date_state},
@@ -394,9 +398,31 @@ cycle_date :: proc(app: ^App, _: int) {
 	settings_save(app)
 }
 flag_state :: proc(app: ^App, flag: int) -> (string, bool) {return "", Flag(flag) in app.flags}
-sort_state :: proc(app: ^App, _: int) -> (string, bool) {return sort_names[app.sort], true}
+// In the log view the order is that of `git log`, whatever the sort mode says.
+sort_now :: proc(app: ^App) -> Sort {return .Chronological if app.head_only else app.sort}
+sort_state :: proc(app: ^App, _: int) -> (string, bool) {return sort_names[sort_now(app)], true}
+view_state :: proc(app: ^App, _: int) -> (string, bool) {return "log" if app.head_only else "all", true}
+
+// Between everything the filter lets through, and what `git log` would show: HEAD and the
+// commits it descends from, newest first.
+toggle_view :: proc(app: ^App, _: int) {
+	app.head_only = !app.head_only
+	load(app)
+}
+
+// To a parent of the selected commit: the one it continues (0), or what a merge merged (1).
+to_parent :: proc(app: ^App, which: int) {
+	if len(app.graph.order) == 0 do return
+	parents := app.repo.commits[app.graph.order[app.cursor]].parents
+	if which < len(parents) do app.cursor = app.repo.commits[parents[which]].row
+	else do app.message = "no such parent" if which > 0 else "this commit has no parent here"
+}
 
 toggle_sort :: proc(app: ^App, _: int) {
+	if app.head_only {
+		app.message = "the log view is always by date"
+		return
+	}
 	app.sort = Sort((int(app.sort) + 1) % len(Sort))
 	settings_save(app)
 	layout(app, selected(app))
@@ -514,7 +540,7 @@ load :: proc(app: ^App) {
 	free_all(context.allocator)
 	app.rules = filter_load(app.filter_path)
 	app.loaded_limit = app.limit.? or_else int(tune[.Commits])
-	app.repo = repo_load(app.rules[:], app.loaded_limit)
+	app.repo = repo_load(app.rules[:], app.loaded_limit, app.head_only)
 	app.entries = filter_entries(app.repo.refs)
 	app.tabs = filter_tabs(app.entries)
 	app.tab = clamp(app.tab, 0, max(len(app.tabs) - 1, 0))
@@ -528,7 +554,7 @@ load :: proc(app: ^App) {
 
 // Builds the graph, and puts the cursor back on the commit it was on, or else on HEAD.
 layout :: proc(app: ^App, keep: string) {
-	app.graph = graph_build(app.repo.commits, app.repo.tips, app.sort, .Main_Lane in app.flags)
+	app.graph = graph_build(app.repo.commits, app.repo.tips, sort_now(app), .Main_Lane in app.flags)
 	app.cursor = 0
 	if app.repo.head >= 0 do app.cursor = app.repo.commits[app.repo.head].row
 	for c in app.repo.commits do if c.hash == keep do app.cursor = c.row

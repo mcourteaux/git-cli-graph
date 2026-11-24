@@ -114,6 +114,9 @@ directory to look everybody up afresh.
   the background, for the commits in view.
 - `a` cycles the author column: off, pictures and names, names only, or
   pictures only.
+- `v` switches to the log view and back: only HEAD and the commits it
+  descends from, by date, as `git log` shows them. `p` jumps to the parent
+  of the selected commit, `P` to what a merge merged.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.
 - The hash and the author columns are as wide as you make them: drag their

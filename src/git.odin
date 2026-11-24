@@ -116,7 +116,8 @@ git :: proc(args: ..string) -> (out: string, ok: bool) {
 	return strings.trim_right_space(string(stdout)), exit_code == 0
 }
 
-repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
+// `head_only` leaves out everything HEAD does not descend from, as `git log` does.
+repo_load :: proc(rules: []Rule, limit: int, head_only := false) -> (r: Repo) {
 	refs: [dynamic]Ref
 	listing, _ := git("for-each-ref", "--format=%(HEAD)%09%(*objectname)%09%(objectname)%09%(refname)", "refs/heads", "refs/remotes", "refs/tags")
 	for line in strings.split_lines_iterator(&listing) {
@@ -140,7 +141,7 @@ repo_load :: proc(rules: []Rule, limit: int) -> (r: Repo) {
 	append(&args, "log", "--date-order", "--date=format-local:%Y-%m-%d %H:%M", "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%an%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
 	head, has_head := git("rev-parse", "-q", "--verify", "HEAD")
 	if has_head do append(&args, head)
-	for ref in refs do if !ref.hidden do append(&args, ref.hash)
+	for ref in refs do if !ref.hidden && !head_only do append(&args, ref.hash)
 	log: string
 	if len(args) > 6 do log, _ = git(..args[:])
 
