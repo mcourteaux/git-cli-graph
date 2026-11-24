@@ -23,9 +23,10 @@ in one file. They need macOS 11 or newer. A binary that was downloaded
 rather than built on the Mac is held back by macOS until you run
 `xattr -d com.apple.quarantine <file>` on it.
 
-`./git-kitty-graph --install` makes it `git graph`: it links the binary into
-`~/.local/bin` and sets the git alias `graph`. An alias `graph` you already
-had is kept as `git graph-log`; `--uninstall` puts everything back.
+`./git-kitty-graph --install` makes it `git graph`, and `git glog` for the
+log view (`--mode=log`): it links the binary into `~/.local/bin` and sets
+those two git aliases. An alias of that name you already had is kept as
+`git graph-log` or `git glog-old`; `--uninstall` puts everything back.
 
 Run `git-kitty-graph` inside a repository. With the binary on your `PATH`,
 `git kitty-graph` works too. `--help` lists the few options; when the output
@@ -114,8 +115,8 @@ directory to look everybody up afresh.
   the background, for the commits in view.
 - `a` cycles the author column: off, pictures and names, names only, or
   pictures only.
-- `v` switches to the log view and back: only HEAD and the commits it
-  descends from, by date, as `git log` shows them. `p` jumps to the parent
+- `v` switches to the log view and back (`--mode=log` starts in it): only
+  HEAD and the commits it descends from, by date, as `git log` shows them. `p` jumps to the parent
   of the selected commit, `P` to what a merge merged.
 - `d` cycles the date column: off, date and time, or short (the time for
   commits of today, the date for older ones). Times are local.

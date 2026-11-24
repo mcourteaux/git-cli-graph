@@ -16,10 +16,11 @@ usage: git-kitty-graph [options]      (run inside a repository; also works as "g
   --kitty        draw the graph with the kitty graphics protocol
   --sixel        draw the graph with sixel graphics
   --iterm        draw the graph with iTerm2 inline images (what works on Windows)
+  --mode=log     only HEAD and what it descends from, by date, like git log (--mode=all: everything)
   --print        write the whole graph to standard output and exit
   --offline      only use cached user names and pictures of authors, look nothing up
   --date-order   start sorted by date instead of clustered per branch
-  --install      make this "git graph": link it into ~/.local/bin and set the git alias
+  --install      make this "git graph", and "git glog" for the log view: a link in ~/.local/bin, and git aliases
   --uninstall    undo that
   --help         show this
 `
@@ -585,6 +586,8 @@ main :: proc() {
 		case "--all": // what this shows anyway; accepted for those used to "git log --graph --all"
 		case "--offline": offline = true
 		case "--date-order": app.sort = .Chronological
+		case "--mode=log": app.head_only = true
+		case "--mode=all": app.head_only = false
 		case "-n":
 			i += 1
 			if i < len(os.args) do if n, ok := strconv.parse_int(os.args[i]); ok do app.limit = n

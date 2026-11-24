@@ -4,42 +4,46 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 
-// Makes the program available as "git graph": a link to it on the PATH, and a git alias.
-// An alias "graph" that exists already is kept under another name, and put back by --uninstall.
-// On Windows, where links are not for everybody, the alias names the program by its full path.
+// Makes the program available from git: a link to it on the PATH, and the git aliases "graph"
+// (everything) and "glog" (the log view). An alias of that name that exists already is kept
+// under another name, and put back by --uninstall. On Windows, where links are not for
+// everybody, the aliases name the program by its full path.
 
 INSTALL_DIR  :: ".local/bin" // below the home directory
 INSTALL_NAME :: "git-kitty-graph"
-ALIAS        :: "alias.graph"
-ALIAS_KEPT   :: "alias.graph-log"
-ALIAS_VALUE  :: "!" + INSTALL_NAME
+
+Alias :: struct {
+	name, arguments, kept: string, // "git <name>" runs the program with these arguments; what was there goes to "git <kept>"
+}
+aliases := [?]Alias{{"graph", "", "graph-log"}, {"glog", " --mode=log", "glog-old"}}
 
 install :: proc(remove: bool) -> (ok: bool) {
 	context.allocator = context.temp_allocator
 	dir := strings.concatenate({os.get_env("HOME", context.allocator), "/", INSTALL_DIR})
 	link := strings.concatenate({dir, "/", INSTALL_NAME})
 	program, no_path := os.get_executable_path(context.allocator)
-	ours := ALIAS_VALUE
+	command := "!" + INSTALL_NAME
 	when ODIN_OS == .Windows {
 		slashes, _ := strings.replace_all(program, "\\", "/")
-		ours = strings.concatenate({"!\"", slashes, "\""})
+		command = strings.concatenate({"!\"", slashes, "\""})
 	}
-	alias, _ := git("config", "--global", "--get", ALIAS)
-	kept, has_kept := git("config", "--global", "--get", ALIAS_KEPT)
 
 	if remove {
-		// Only what --install made: a link, and an alias that is ours.
+		// Only what --install made: a link, and aliases that are ours.
 		if _, is_link := os.read_link(link, context.allocator); is_link == nil && os.remove(link) == nil {
 			fmt.println("removed", link)
 		}
-		if alias == ours {
-			if has_kept {
-				git("config", "--global", ALIAS, kept)
-				git("config", "--global", "--unset", ALIAS_KEPT)
-				fmt.println("\"git graph\" is what it was before:", kept)
+		for a in aliases {
+			key, kept_key := strings.concatenate({"alias.", a.name}), strings.concatenate({"alias.", a.kept})
+			now, _ := git("config", "--global", "--get", key)
+			if now != strings.concatenate({command, a.arguments}) do continue
+			if kept, has_kept := git("config", "--global", "--get", kept_key); has_kept {
+				git("config", "--global", key, kept)
+				git("config", "--global", "--unset", kept_key)
+				fmt.printfln("\"git %s\" is what it was before: %s", a.name, kept)
 			} else {
-				git("config", "--global", "--unset", ALIAS)
-				fmt.println("removed the alias \"git graph\"")
+				git("config", "--global", "--unset", key)
+				fmt.printfln("removed the alias \"git %s\"", a.name)
 			}
 		}
 		return true
@@ -65,16 +69,21 @@ install :: proc(remove: bool) -> (ok: bool) {
 		fmt.println("note:", dir, "is not on your PATH yet")
 	}
 
-	if alias != ours {
-		if alias != "" && !has_kept {
-			git("config", "--global", ALIAS_KEPT, alias)
-			fmt.println("your alias \"git graph\" is now \"git graph-log\":", alias)
+	for a in aliases {
+		key, kept_key := strings.concatenate({"alias.", a.name}), strings.concatenate({"alias.", a.kept})
+		ours := strings.concatenate({command, a.arguments})
+		now, _ := git("config", "--global", "--get", key)
+		if now != ours {
+			if _, has_kept := git("config", "--global", "--get", kept_key); now != "" && !has_kept {
+				git("config", "--global", kept_key, now)
+				fmt.printfln("your alias \"git %s\" is now \"git %s\": %s", a.name, a.kept, now)
+			}
+			if _, set := git("config", "--global", key, ours); !set {
+				fmt.eprintfln("git-kitty-graph: could not set the git alias \"%s\"", a.name)
+				return false
+			}
 		}
-		if _, set := git("config", "--global", ALIAS, ours); !set {
-			fmt.eprintln("git-kitty-graph: could not set the git alias")
-			return false
-		}
+		fmt.printfln("\"git %s\" now opens this program%s", a.name, " in its log view" if a.arguments != "" else "")
 	}
-	fmt.println("\"git graph\" now opens this program")
 	return true
 }
