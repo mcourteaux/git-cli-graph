@@ -129,7 +129,8 @@ directory to look everybody up afresh.
   rows and of the selected row, the glow of `main` and `dev` and its reach,
   how solid the remote part of a label is, the width of a graph column in
   the pixel backends, pictures per commit, rows per step of the wheel and
-  how many commits to load. They take effect at once and are kept in the
+  how many commits to load at first (more are fetched as you scroll down:
+  history is loaded a stretch at a time to be there at once). They take effect at once and are kept in the
   settings file under their names (`Row_Shade 0.14`, ...).
 
 The bar at the bottom shows every key beyond moving around (arrows, `j`/`k`,

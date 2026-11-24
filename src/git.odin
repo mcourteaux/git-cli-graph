@@ -118,12 +118,22 @@ git :: proc(args: ..string) -> (out: string, ok: bool) {
 
 // `head_only` leaves out everything HEAD does not descend from, as `git log` does.
 repo_load :: proc(rules: []Rule, limit: int, head_only := false) -> (r: Repo) {
+	// HEAD: the commit, and the branch it is on ("HEAD" when on none). Both fail in an empty repository.
+	head, head_ref: string
+	if answer, has_head := git("rev-parse", "HEAD", "--symbolic-full-name", "HEAD"); has_head {
+		head, _, head_ref = strings.partition(answer, "\n")
+	}
+
+	// Branches, and tags by the commit they stand for: finding that takes git a look at every
+	// ref it is asked of, so it is only asked of the tags.
 	refs: [dynamic]Ref
-	listing, _ := git("for-each-ref", "--format=%(HEAD)%09%(*objectname)%09%(objectname)%09%(refname)", "refs/heads", "refs/remotes", "refs/tags")
+	branches, _ := git("for-each-ref", "--format=%09%(objectname)%09%(refname)", "refs/heads", "refs/remotes")
+	tags, _ := git("for-each-ref", "--format=%(*objectname)%09%(objectname)%09%(refname)", "refs/tags")
+	listing := strings.concatenate({branches, "\n", tags})
 	for line in strings.split_lines_iterator(&listing) {
 		f := strings.split(line, "\t")
-		if len(f) != 4 do continue
-		ref := Ref{path = strings.trim_prefix(f[3], "refs/"), hash = f[1] if f[1] != "" else f[2], current = f[0] == "*", commit = -1}
+		if len(f) != 3 do continue
+		ref := Ref{path = strings.trim_prefix(f[2], "refs/"), hash = f[0] if f[0] != "" else f[1], current = f[2] == head_ref, commit = -1}
 		for prefix, kind in ref_prefixes do if strings.has_prefix(ref.path, prefix) do ref.kind, ref.name = kind, ref.path[len(prefix):]
 		ref.branch = ref.name
 		if ref.kind == .Remote {
@@ -139,8 +149,7 @@ repo_load :: proc(rules: []Rule, limit: int, head_only := false) -> (r: Repo) {
 	// The history of everything that is not filtered out.
 	args := make([dynamic]string, context.temp_allocator)
 	append(&args, "log", "--date-order", "--date=format-local:%Y-%m-%d %H:%M", "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%an%x1f%ae%x1f%(trailers:key=Co-authored-by,valueonly=true,separator=%x1d)%x1f%s%x1e", "-n", fmt.aprintf("%d", limit))
-	head, has_head := git("rev-parse", "-q", "--verify", "HEAD")
-	if has_head do append(&args, head)
+	if head != "" do append(&args, head)
 	for ref in refs do if !ref.hidden && !head_only do append(&args, ref.hash)
 	log: string
 	if len(args) > 6 do log, _ = git(..args[:])
@@ -189,8 +198,7 @@ repo_load :: proc(rules: []Rule, limit: int, head_only := false) -> (r: Repo) {
 		append(&r.labels[at], i)
 	}
 	r.head = index[head] if head in index else -1
-	_, on_branch := git("symbolic-ref", "-q", "HEAD")
-	r.detached = !on_branch
+	r.detached = head_ref == "HEAD"
 
 	// Who gets to claim history first: the fixed branches, then local before remote, then age,
 	// so that a branch built on top of another one leaves the older its own commits.

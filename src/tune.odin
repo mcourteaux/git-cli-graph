@@ -15,7 +15,7 @@ Tune :: enum {
 	Lane_Width,
 	People,
 	Wheel_Step,
-	Commits,
+	First_Commits,
 }
 
 Tune_Info :: struct {
@@ -34,7 +34,7 @@ tunes := [Tune]Tune_Info {
 	.Lane_Width     = {"Graph column width, in cells", 0.5, 2, 0.05, 1, true, true},
 	.People         = {"Pictures per commit", 1, 6, 1, 3, false, false},
 	.Wheel_Step     = {"Rows per step of the wheel", 1, 10, 1, 3, false, false},
-	.Commits        = {"Commits to load", 1000, 200000, 1000, 20000, false, false},
+	.First_Commits  = {"Commits to load at first", 500, 50000, 500, 1000, false, false},
 }
 
 tune: [Tune]f32

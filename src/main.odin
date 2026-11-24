@@ -11,7 +11,7 @@ import "core:strings"
 USAGE :: `git-kitty-graph: the history of a repository as a graph, clustered per branch
 
 usage: git-kitty-graph [options]      (run inside a repository; also works as "git kitty-graph")
-  -n <count>     load at most this many commits (default 20000)
+  -n <count>     load at most this many commits (default: a stretch at first, more as you scroll)
   --unicode      draw the graph with box drawing characters
   --kitty        draw the graph with the kitty graphics protocol
   --sixel        draw the graph with sixel graphics
@@ -93,6 +93,7 @@ App :: struct {
 	settings:                     bool, // the settings popup is open
 	settings_cursor:              int,
 	loaded_limit:                 int, // how many commits were asked for the last time
+	grown_limit:                  int, // how many to ask for now that the end was reached before; 0: as many as at first
 	sort:                         Sort,
 	flags:                        bit_set[Flag],
 	date:                         Date_Mode,
@@ -229,7 +230,7 @@ toggle_settings :: proc(app: ^App, _: int) {
 	app.settings = !app.settings
 	if app.settings do return
 	settings_save(app)
-	if app.limit == nil && int(tune[.Commits]) != app.loaded_limit do load(app)
+	if app.limit == nil && app.grown_limit == 0 && int(tune[.First_Commits]) != app.loaded_limit do load(app)
 }
 
 // Moves the selected setting a step down or up, or with 0 back to its usual value.
@@ -540,7 +541,7 @@ load :: proc(app: ^App) {
 	app.message = ""
 	free_all(context.allocator)
 	app.rules = filter_load(app.filter_path)
-	app.loaded_limit = app.limit.? or_else int(tune[.Commits])
+	app.loaded_limit = app.limit.? or_else max(int(tune[.First_Commits]), app.grown_limit)
 	app.repo = repo_load(app.rules[:], app.loaded_limit, app.head_only)
 	app.entries = filter_entries(app.repo.refs)
 	app.tabs = filter_tabs(app.entries)
@@ -549,7 +550,9 @@ load :: proc(app: ^App) {
 		tab := app.tabs[app.tab]
 		app.entry_cursor = clamp(app.entry_cursor, tab.first, tab.first + tab.count - 1)
 	}
-	if len(app.repo.commits) == app.loaded_limit do app.message = fmt.aprintf("showing the newest %d commits (more: o, or -n)", app.loaded_limit)
+	if _, capped := app.limit.?; capped && len(app.repo.commits) == app.loaded_limit {
+		app.message = fmt.aprintf("showing the newest %d commits, as asked with -n", app.loaded_limit)
+	}
 	layout(app, keep)
 }
 
@@ -609,6 +612,7 @@ main :: proc() {
 
 	if printing {
 		app.backend, app.cols = .Unicode, max(int) / 2
+		if app.limit == nil do app.limit = PRINT_ALL // nobody scrolls here to ask for more
 		load(app)
 		print(app)
 		return
@@ -667,5 +671,21 @@ main :: proc() {
 				break
 			}
 		}
+		grow(app)
 	}
+}
+
+// History is loaded a stretch at a time: being there at once matters more than having it all.
+// Close to the end of what is loaded, twice as much is fetched, and the view stays where it is.
+GROW_WITHIN :: 200 // rows from the end
+PRINT_ALL   :: 10_000_000 // commits: all of them, for --print
+
+grow :: proc(app: ^App) {
+	loaded := len(app.repo.commits)
+	if app.limit != nil || loaded < app.loaded_limit || app.cursor < loaded - GROW_WITHIN do return
+	if app.popup || app.settings || app.overview != nil do return
+	from_top := app.cursor - app.top
+	app.grown_limit = 2 * app.loaded_limit
+	load(app)
+	app.top = app.cursor - from_top
 }
