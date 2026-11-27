@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:encoding/base64"
 import "core:fmt"
@@ -8,9 +8,9 @@ import "core:reflect"
 import "core:strconv"
 import "core:strings"
 
-USAGE :: `git-kitty-graph: the history of a repository as a graph, clustered per branch
+USAGE :: `git-cli-graph: the history of a repository as a graph, clustered per branch
 
-usage: git-kitty-graph [options]      (run inside a repository; also works as "git kitty-graph")
+usage: git-cli-graph [options]      (run inside a repository; also works as "git cli-graph")
   -n <count>     load at most this many commits (default: a stretch at first, more as you scroll)
   --unicode      draw the graph with box drawing characters
   --kitty        draw the graph with the kitty graphics protocol
@@ -334,7 +334,7 @@ toggle_flag :: proc(app: ^App, flag: int) {
 }
 
 // The flags that are on, by name, one per line, "name width" for the columns, "Date mode", "Sort mode" and "Author mode".
-SETTINGS_FILE :: "git-kitty-graph/settings" // below $XDG_CONFIG_HOME or ~/.config (Windows: %APPDATA%)
+SETTINGS_FILE :: "git-cli-graph/settings" // below $XDG_CONFIG_HOME or ~/.config (Windows: %APPDATA%)
 
 // Where files of the user's go: $<xdg> if set, else <under_home> in the home directory, or on
 // Windows the directory %<windows>% names.
@@ -352,6 +352,7 @@ settings_path :: proc() -> string {
 }
 
 settings_load :: proc(app: ^App) {
+	adopt(settings_path()[:strings.last_index_byte(settings_path(), '/')])
 	data, err := os.read_entire_file(settings_path(), context.temp_allocator)
 	if err != nil do return
 	app.flags = {}
@@ -602,10 +603,11 @@ main :: proc() {
 
 	git_dir, in_repo := git("rev-parse", "--path-format=absolute", "--git-common-dir")
 	if !in_repo {
-		fmt.eprintln("git-kitty-graph: not inside a git repository")
+		fmt.eprintln("git-cli-graph: not inside a git repository")
 		os.exit(1)
 	}
 	app.filter_path = strings.concatenate({git_dir, "/", FILTER_FILE})
+	adopt(app.filter_path)
 
 	_ = virtual.arena_init_growing(&app.arena)
 	context.allocator = virtual.arena_allocator(&app.arena)

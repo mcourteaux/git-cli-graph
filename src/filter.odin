@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:os"
 import "core:path/filepath"
@@ -9,7 +9,7 @@ import "core:strings"
 // A pattern is matched component by component against the start of a ref's name ("origin/main")
 // and of its qualified name ("remotes/origin/main"), so it also covers everything below it.
 
-FILTER_FILE :: "kitty-graph-filter" // inside the git directory
+FILTER_FILE :: "cli-graph-filter" // inside the git directory
 FILTER_HELP :: `# Branches to leave out of the graph. One pattern per line; the last match wins.
 #   origin            hide everything below origin (a remote or a branch prefix)
 #   !origin/main      ...but show this one

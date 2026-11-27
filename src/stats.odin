@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:os"
 import "core:strconv"

@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:slice"
 

@@ -1,9 +1,9 @@
-# git-kitty-graph
+# git-cli-graph
 
 A git history graph for the terminal that **clusters commits per branch** and
 keeps **every branch on one straight line**.
 
-![git-kitty-graph showing a small repository](doc/screenshot.png)
+![git-cli-graph showing a small repository](doc/screenshot.png)
 
 Most graph views sort purely by date, which interleaves branches and makes
 their lines wander from column to column. Here a branch's commits stay
@@ -33,7 +33,7 @@ every other branch gets a colour derived from its name.
 Needs the [Odin](https://odin-lang.org) compiler.
 
     ./build.sh
-    ./git-kitty-graph --install
+    ./git-cli-graph --install
 
 `--install` links the binary into `~/.local/bin` and adds two git aliases:
 `git graph` for everything and `git glog` for the log view (HEAD and its
@@ -64,11 +64,11 @@ The bar at the bottom lists them; the essentials:
 | `r` / `q` | reload / quit |
 
 Drag the right edge of the hash or author column to resize it. Settings are
-remembered in `~/.config/git-kitty-graph/settings`.
+remembered in `~/.config/git-cli-graph/settings`.
 
 ## Filtering branches
 
-The filter lives in `.git/kitty-graph-filter`, one pattern per line. A pattern
+The filter lives in `.git/cli-graph-filter`, one pattern per line. A pattern
 hides the refs it matches and everything below them, `!` shows them again,
 and the last matching line wins:
 
@@ -94,7 +94,7 @@ rounded label ends are Nerd Font glyphs; kitty has them built in.
 
 To find user names and pictures, author e-mail addresses are sent to the
 GitHub API, and a hash of the address to Gravatar when GitHub knows nobody.
-Results are cached in `~/.cache/git-kitty-graph`. `--offline` uses the cache
+Results are cached in `~/.cache/git-cli-graph`. `--offline` uses the cache
 only. Set `GH_TOKEN` (for instance `GH_TOKEN=$(gh auth token)`) to lift
 GitHub's rate limits.
 

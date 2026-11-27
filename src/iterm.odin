@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:encoding/base64"
 import "core:encoding/endian"

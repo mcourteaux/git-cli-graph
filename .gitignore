@@ -1,4 +1,4 @@
-/git-kitty-graph
-/git-kitty-graph.exe
+/git-cli-graph
+/git-cli-graph.exe
 *.pdb
-/git-kitty-graph-macos*
+/git-cli-graph-macos*

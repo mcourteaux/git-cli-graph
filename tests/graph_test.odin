@@ -1,33 +1,33 @@
 package tests
 
-import gkg "../src"
+import gcg "../src"
 import "core:strings"
 import "core:testing"
 
 // A history is written newest first, one "name parent parent..." per commit; `tips` names the
 // commits that carry a branch as "commit=branch", in priority order.
-render :: proc(history: []string, tips: []string, sort: gkg.Sort, reserve: bool) -> string {
+render :: proc(history: []string, tips: []string, sort: gcg.Sort, reserve: bool) -> string {
 	context.allocator = context.temp_allocator
 	index: map[string]int
 	for h, i in history do index[strings.fields(h)[0]] = i
-	commits := make([]gkg.Commit, len(history))
+	commits := make([]gcg.Commit, len(history))
 	for h, i in history {
 		names := strings.fields(h)
 		commits[i].hash = names[0]
 		commits[i].parents = make([]int, len(names) - 1)
 		for p, k in names[1:] do commits[i].parents[k] = index[p]
 	}
-	branch_tips: [dynamic]gkg.Tip
+	branch_tips: [dynamic]gcg.Tip
 	for t in tips {
 		parts := strings.split(t, "=")
-		append(&branch_tips, gkg.Tip{index[parts[0]], parts[1]})
+		append(&branch_tips, gcg.Tip{index[parts[0]], parts[1]})
 	}
 
-	g := gkg.graph_build(commits, branch_tips[:], sort, reserve)
+	g := gcg.graph_build(commits, branch_tips[:], sort, reserve)
 	sb: strings.Builder
 	for c, row in g.order {
 		strings.write_byte(&sb, '\n')
-		for cell in gkg.unicode_cells(gkg.row_shape(&g, row)) do strings.write_rune(&sb, cell.char)
+		for cell in gcg.unicode_cells(gcg.row_shape(&g, row)) do strings.write_rune(&sb, cell.char)
 		strings.write_string(&sb, commits[c].hash)
 	}
 	strings.write_byte(&sb, '\n')
@@ -38,7 +38,7 @@ Case :: struct {
 	about:   string,
 	history: []string,
 	tips:    []string,
-	sort:    gkg.Sort,
+	sort:    gcg.Sort,
 	reserve: bool,
 	graph:   string,
 }
@@ -181,7 +181,7 @@ graphs :: proc(t: ^testing.T) {
 @(test)
 filter :: proc(t: ^testing.T) {
 	context.allocator = context.temp_allocator
-	rules := []gkg.Rule{gkg.rule_parse("# comment"), gkg.rule_parse("origin/"), gkg.rule_parse("!origin/main"), gkg.rule_parse("remotes/me"), gkg.rule_parse("*/wip")}
+	rules := []gcg.Rule{gcg.rule_parse("# comment"), gcg.rule_parse("origin/"), gcg.rule_parse("!origin/main"), gcg.rule_parse("remotes/me"), gcg.rule_parse("*/wip")}
 	expect := [][2]string{ // ref path, "hidden" or "shown"
 		{"remotes/origin/feature/x", "hidden"},
 		{"remotes/origin/main", "shown"},
@@ -191,8 +191,8 @@ filter :: proc(t: ^testing.T) {
 		{"heads/main", "shown"},
 	}
 	for e in expect {
-		kind: gkg.Ref_Kind = .Remote if strings.has_prefix(e[0], "remotes/") else .Head
-		ref := gkg.Ref{kind = kind, path = e[0], name = e[0][len(gkg.ref_prefixes[kind]):]}
-		testing.expectf(t, gkg.is_hidden(rules, ref) == (e[1] == "hidden"), "%s should be %s", e[0], e[1])
+		kind: gcg.Ref_Kind = .Remote if strings.has_prefix(e[0], "remotes/") else .Head
+		ref := gcg.Ref{kind = kind, path = e[0], name = e[0][len(gcg.ref_prefixes[kind]):]}
+		testing.expectf(t, gcg.is_hidden(rules, ref) == (e[1] == "hidden"), "%s should be %s", e[0], e[1])
 	}
 }

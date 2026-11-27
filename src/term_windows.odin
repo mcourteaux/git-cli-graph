@@ -1,5 +1,5 @@
 #+build windows
-package gkg
+package gcg
 
 import win "core:sys/windows"
 import "core:unicode/utf8"

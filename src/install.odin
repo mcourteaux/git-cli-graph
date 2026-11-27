@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:fmt"
 import "core:os"
@@ -9,8 +9,20 @@ import "core:strings"
 // under another name, and put back by --uninstall. On Windows, where links are not for
 // everybody, the aliases name the program by its full path.
 
+// This used to be git-kitty-graph. What still has the name from then (the settings, the cache,
+// a filter) is taken along: `path` is where it should be now.
+OLD_NAME :: "kitty-graph"
+NEW_NAME :: "cli-graph"
+
+adopt :: proc(path: string) {
+	at := strings.last_index(path, NEW_NAME)
+	if at < 0 || os.exists(path) do return
+	old := strings.concatenate({path[:at], OLD_NAME, path[at + len(NEW_NAME):]}, context.temp_allocator)
+	if os.exists(old) do _ = os.rename(old, path)
+}
+
 INSTALL_DIR  :: ".local/bin" // below the home directory
-INSTALL_NAME :: "git-kitty-graph"
+INSTALL_NAME :: "git-cli-graph"
 
 Alias :: struct {
 	name, arguments, kept: string, // "git <name>" runs the program with these arguments; what was there goes to "git <kept>"
@@ -50,17 +62,17 @@ install :: proc(remove: bool) -> (ok: bool) {
 	}
 
 	if no_path != nil {
-		fmt.eprintln("git-kitty-graph: could not find out where this program is")
+		fmt.eprintln("git-cli-graph: could not find out where this program is")
 		return false
 	}
 	if ODIN_OS != .Windows && program != link {
 		if os.make_directory_all(dir) != nil && !os.exists(dir) {
-			fmt.eprintln("git-kitty-graph: could not make", dir)
+			fmt.eprintln("git-cli-graph: could not make", dir)
 			return false
 		}
 		if _, is_link := os.read_link(link, context.allocator); is_link == nil do os.remove(link)
 		if os.symlink(program, link) != nil {
-			fmt.eprintfln("git-kitty-graph: could not link %s to %s (is there a file in the way?)", link, program)
+			fmt.eprintfln("git-cli-graph: could not link %s to %s (is there a file in the way?)", link, program)
 			return false
 		}
 		fmt.println("linked", link, "->", program)
@@ -79,7 +91,7 @@ install :: proc(remove: bool) -> (ok: bool) {
 				fmt.printfln("your alias \"git %s\" is now \"git %s\": %s", a.name, a.kept, now)
 			}
 			if _, set := git("config", "--global", key, ours); !set {
-				fmt.eprintfln("git-kitty-graph: could not set the git alias \"%s\"", a.name)
+				fmt.eprintfln("git-cli-graph: could not set the git alias \"%s\"", a.name)
 				return false
 			}
 		}

@@ -1,5 +1,5 @@
 #+build !windows
-package gkg
+package gcg
 
 import "core:c"
 import "core:sys/posix"

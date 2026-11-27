@@ -1,4 +1,4 @@
-package gkg
+package gcg
 
 import "core:c/libc"
 import "core:fmt"
